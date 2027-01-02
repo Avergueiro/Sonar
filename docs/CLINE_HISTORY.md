@@ -502,3 +502,70 @@ Wait for the next instruction after completing this task.
 The updated app is **running and open**: `sonar-modern.exe` PID **18580** (window title `[Sonar]`), launched detached from `D:\Projetos\Sonar\build` with the established runtime environment (Qt 6.12.0 / GStreamer / vcpkg TagLib on PATH, `GST_PLUGIN_PATH`, `GST_REGISTRY`, isolated `SONAR_MODERN_PROFILE_DIR=build\run-profile`, `QML_DISABLE_DISK_CACHE=1`). Stderr (`build\app-manual-1231-err.log`; stdout `app-manual-1231-out.log`): 823 lines, all `QT_DEBUG_PLUGINS` discovery output (plugin metadata dumps and debug-variant skip messages such as `qwindowsd.dll … Cannot mix debug and release libraries`); **zero** QML/fatal/DLL-load errors. Left open for manual validation, as requested.
 
 Publication complete. Waiting for your next instruction.
+---
+
+## Task 4 — Hide game-mode entry from context menu; publish Sonar 1.23.2 (auto-update test vehicle)
+
+### Prompt
+
+Perfeito! Quando eu clico com o botão direito, aparece ainda o gaming mode disponível, tem como remover isso do menu por enquanto? Só desabilite, talvez nós vamos usar isso mais pra frente, mas por enquanto não...
+
+Pode subir essa versão também no github? Suba como 1.23.2 pra gente testar o auto updater também
+
+### Cline response
+
+# Sonar — Context-menu game-mode hide + 1.23.2 publication — Final Report
+
+**Status: "Modo Jogo (L)" is hidden from the right-click menu (feature kept fully wired for later re-enable) and Sonar 1.23.2 was built, tested, packaged and published as a stable GitHub Release with digest-verified installer + sidecar. A preserved 1.23.1 build is now running so the bell for 1.23.2 appears — the full clickable update flow (including the fixed "Install and restart" action) is testable on this machine. The end-to-end click-through itself was not exercised by Cline; that test belongs to you.**
+
+## 1. Context-menu change (commit `e8f6a01`)
+
+- `qml/Main.qml`: `gameContextEntry` (right-click unified player menu) now carries `visible:false` plus a restore comment. The item, its `onTriggered:win.enterGameMode()` wiring, the Settings > Modo Jogo section, `GameOverlay.qml` and `enterGameMode()/exitGameMode()` are untouched — re-enabling means removing one property. There was never an "L" keyboard shortcut (every `Shortcut` in qml/ checked), so the menu was the only quick entry point.
+- Comment hygiene: `Main.qml:905` menu-structure comment and the `NavigationCustomizationTest.cpp:398` comment note the temporary hide. No test asserted the entry's visibility (`navigation-customization` only checks the menu opens; `UiTest` calls `enterGameMode` directly).
+- Deliberately NOT hidden: Settings > Modo Jogo tab (the request was about the right-click menu; hiding the tab would shift `preferences.section` indices). Can be hidden later on request.
+
+## 2. Git — commits and tag
+
+- `e8f6a01` — `fix(ui): hide game-mode entry from the player context menu` (2 files, +7/−3).
+- `3a82fe5` — `chore(release): bump version to 1.23.2` (4 sites, +11/−11): `CMakeLists.txt:5`, `src/sonar_app.rc` (version fields + sync comment), `launcher/sonar_launcher.rc`, `packaging/sonar-setup.iss` (`MyAppVersion`). EOL states preserved (byte-safe edit; `ls-files --eol` unchanged).
+- Annotated tag **`1.23.2`** (object `58b6cda7`, "Sonar Windows v1.23.2") on `3a82fe5`; `ls-remote` confirms `refs/tags/1.23.2^{}` = `3a82fe5`; remote `main` = `3a82fe5`. Plain pushes only; the 6 pre-existing tags untouched. A follow-up docs commit carries this entry.
+
+## 3. Tests and build
+
+- Targeted `ninja -j 6` (app trio + 4 update test targets + `navigation-customization-test`), exit 0. `-j 6` remains mandatory (MSVC `C1060` at default parallelism; Basalt PID 24524 held ~33 GB private at build time). Staged binaries report ProductVersion **1.23.2.0**; the update helper has no `.rc` by design.
+- `ctest -R "navigation-customization|update-"`: first run 4/5 — `navigation-customization` passed (20.79 s) but `update-handoff::helperRejectsInvalidPaths` failed (expected `ParentGone`=3, got `MarkerInvalid`=5). **Root cause: PID-reuse race in the test itself** — it spawns `cmd.exe /c exit 0`, captures the PID, and if Windows reassigns that PID to a live process before the helper runs, `processAlive()` (`SonarUpdateHelper.cpp:614`) succeeds and validation proceeds to the marker's embedded `parentPid` mismatch → 5. Updater code is byte-identical to the passing 1.23.1 run; Basalt churn makes reuse likely. **Two consecutive clean re-runs passed** (3.03 s / 2.99 s). Final tally **5/5** (nav-custom 20.79 s, update-service 0.70 s, update-bell 13.08 s, update-handoff ~3.0 s, update-workflow 20.34 s). Test hardening (guaranteed-dead PID) is a future candidate — untouched here.
+- Pre-existing and untouched: `media-integration-test` link gap (`CMakeLists.txt:310` missing `sonar_presets`).
+
+## 4. Packaging
+
+- `stage-package.ps1` → **STAGE-DONE** (1,476 files / 158.5 MB). The preserved `build\sonar-modern-1.23.1.exe` is NOT staged (the script copies only explicitly named exes).
+- `validate-staged.ps1` → first run FAIL from the same transient `.Path` race as 1.23.1 (live windowed app, empty `path=`); re-run → **`VALIDATE-STAGED-PASS`** (`staged-path-ok=True`, window 540x760, 0 stderr lines, graceful shutdown, GStreamer green). `distinct-match=False (expected 2431)` = stale decorative baseline (actual 6247), informational only.
+- **ISCC** 6.7.3 found via the HKCU uninstall key at `D:\Projetos\Apps\Arcday\.build\inno\ISCC.exe` (not on PATH; Program Files locations do not exist) → `Successful compile (28.828 sec)`, all three exes compressed. The `PrivilegesRequired=admin` + HKCU warning matches previous releases.
+- Environment note: fresh shells here have a flaky PATH (no `powershell`, sometimes no `git`); commands ran in-process or with explicit PATH prefixes, and git stderr was contained (PS 5.1 turns native stderr into error records).
+## 5. Installer
+
+- Path: `D:\Projetos\Sonar\build\installer\sonar-setup-1.23.2.exe`
+- Size: **55,263,651 bytes** (Inno Setup 6.7.3; exe reports version **1.23.2**)
+- SHA-256: **`0bfbc63638de1130c5c03af5545548ce47944370b3b53ca7173ac24c482acaab`**
+- Sidecar (89 B): byte-exact established format (`<lowercase hash>` + two spaces + name + single LF).
+
+## 6. GitHub Release
+
+- **URL: https://github.com/Avergueiro/Sonar/releases/tag/1.23.2** — `Sonar Windows v1.23.2` (id 507347394), **draft=false, prerelease=false**; body documents the menu change and its role as the 1.23.1→1.23.2 update-flow test vehicle.
+- Assets via `release.upload_url`: installer digest `sha256:0bfbc636…caab` — **matches the local hash exactly**; sidecar 89 B.
+- Pre-publication check (client 1.23.1): 7 releases, no 1.23.2, 1.23.1 assets intact (installer id 988138498 digest `c554b181…`, sidecar id 988138826). Post-publication `parseReleases` simulation: **8 releases, 1.23.2 = sole `CANDIDATE`**; everything else intact. (First post-publish check showed 7 — list-endpoint lag; recheck confirmed 8.)
+
+## 7. Auto-update test setup on this machine
+
+- Pre-bump 1.23.1 build preserved as `build\sonar-modern-1.23.1.exe` (ProductVersion 1.23.1.0, SHA-256 `109E354562169FECA4E20660763A71ED1F0836BA29B94DDA1C4C950991C23ED8`) before the 1.23.2 rebuild.
+- That binary is **running now**: PID **17920**, window `[Sonar]`, launched detached from `D:\Projetos\Sonar\build` with the established runtime environment (Qt/GStreamer/vcpkg on PATH, `GST_PLUGIN_PATH`, `GST_REGISTRY`, `SONAR_MODERN_PROFILE_DIR=build\run-profile`, `QML_DISABLE_DISK_CACHE=1`); logs `build\app-manual-updater-{out,err}.log` (743 stderr lines, all plugin-discovery noise; zero fatal/QML errors).
+- It reports **1.23.1** while **1.23.2** is latest published → bell/panel available now, and 1.23.1 contains the fixed UpdatePanel. Clicking through exercises the real sequence: bell → download → SHA-256 verify → **Install and restart** → UAC → helper → 1.23.2 installer → startup validation → relaunch. On the laptop, installing 1.23.1 first and then checking for updates gives the same end-to-end test.
+
+## 8. Remaining limitations
+
+- **The end-to-end click-through has not been exercised by Cline** — confirming the full flow (UAC handoff, startup validation) is your test.
+- `update-handoff` dead-parent slot is inherently flaky under PID reuse (test design); hardening deferred.
+- Settings > Modo Jogo section still exists (intentional).
+- `validate-staged.ps1` pixel baseline remains stale (informational).
+
+Publication complete. The app is open at 1.23.1 with 1.23.2 available — the auto-update test is ready. Waiting for your next instruction.
