@@ -26,7 +26,7 @@
 #define MyAppName "Sonar"
 ; NOTE: the exes carry no version resource; keep this in sync with the
 ; release policy when one is adopted. Synced with SONAR_VERSION (CMakeLists).
-#define MyAppVersion "1.22.4"
+#define MyAppVersion "1.23.0"
 #define MyAppPublisher "Sonar"
 #define MyAppExeName "sonar-modern.exe"
 #define MyLaunchExeName "sonar-launcher.exe"
