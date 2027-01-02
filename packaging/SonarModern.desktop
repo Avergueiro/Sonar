@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Sonar Linux Player
+Comment=Music player with playlists, lyrics and audio visualizations
+Comment[pt_BR]=Player de música com playlists, letras e visualizações
+Exec=sonar-modern
+Icon=sonar-modern
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+StartupNotify=true
+StartupWMClass=SonarModern

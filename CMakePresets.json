@@ -1,0 +1,33 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "windows-msvc-x64",
+      "displayName": "MSVC x64 (Ninja) — SDK roots from environment",
+      "description": "Requires SONAR_QT_ROOT, SONAR_GSTREAMER_ROOT, SONAR_TAGLIB_ROOT and a vcvars64 session (process-scoped env only). No hardcoded SDK paths.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "ON",
+        "CMAKE_PREFIX_PATH": "$env{SONAR_QT_ROOT}",
+        "SONAR_GSTREAMER_ROOT": "$env{SONAR_GSTREAMER_ROOT}",
+        "SONAR_TAGLIB_ROOT": "$env{SONAR_TAGLIB_ROOT}",
+        "CMAKE_MAKE_PROGRAM": "$env{SONAR_NINJA}"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "windows-msvc-x64",
+      "configurePreset": "windows-msvc-x64"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "windows-msvc-x64",
+      "configurePreset": "windows-msvc-x64",
+      "output": { "outputOnFailure": true }
+    }
+  ]
+}

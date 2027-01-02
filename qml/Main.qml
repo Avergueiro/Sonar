@@ -112,13 +112,68 @@ ApplicationWindow {
  }
  function updateModernMask(){desktop.setSnapEnabled(win,!gameMode);if(gameMode){desktop.setGameWindowMask(win,gameCorner,gameThickness,gameReveal>0.01,gameInfoMode>0?gameInfoRect:Qt.rect(0,0,0,0));return}if(!skinWindow)desktop.setRoundedWindowMask(win,!desktop.smoothCornersAvailable&&roundedWindow&&visibility!==Window.Maximized&&visibility!==Window.FullScreen?28*uiScale:0)}
  Timer {id:modernMaskTimer;interval:0;onTriggered:win.updateModernMask()}
- onWidthChanged:modernMaskTimer.restart()
- onHeightChanged:modernMaskTimer.restart()
+ // Window geometry persistence: remember the last modern-mode placement
+ // (position, size, maximized/fullscreen state) across launches through the
+ // settings INI (same seam as every other preference; desktop.persistent
+ // keeps non-persistent test/demo services write-free). Game, skin, compact
+ // and immersive presentations are excluded, mirroring rememberModernGeometry.
+ Timer {id:geometrySaveTimer;interval:250;repeat:false;onTriggered:win.persistWindowGeometry()}
+ property rect lastNormalWindowGeometry:Qt.rect(0,0,540,760)
+ property int pendingRestoreWindowState:0
+ property bool hadSavedWindowGeometry:false
+ property bool windowPlacementVerified:false
+ function persistWindowGeometry(){
+  if(!desktop.persistent||gameMode||skinWindow||compact||immersive)return
+  const state=visibility
+  if(state===Window.Windowed||state===Window.AutomaticVisibility)lastNormalWindowGeometry=Qt.rect(x,y,width,height)
+  else if(state!==Window.Maximized&&state!==Window.FullScreen)return
+  settings.write("windowGeometry",lastNormalWindowGeometry.x+","+lastNormalWindowGeometry.y+","+lastNormalWindowGeometry.width+","+lastNormalWindowGeometry.height+","+(state===Window.Maximized?1:state===Window.FullScreen?2:0))
+ }
+ function restoreWindowGeometry(){
+  const parts=String(settings.read("windowGeometry","")).split(",")
+  if(parts.length!==5)return
+  const sx=Number(parts[0]),sy=Number(parts[1]),sw=Number(parts[2]),sh=Number(parts[3])
+  const state=Math.max(0,Math.min(2,Math.round(Number(parts[4])||0)))
+  if(!isFinite(sx)||!isFinite(sy)||!isFinite(sw)||!isFinite(sh)||sw<1||sh<1)return
+  const area=desktop.availableGeometry(win)
+  if(area.width>0&&area.height>0){width=Math.max(minimumWidth,Math.min(area.width,sw));height=Math.max(minimumHeight,Math.min(area.height,sh))}
+  x=sx;y=sy
+  hadSavedWindowGeometry=true
+  lastNormalWindowGeometry=Qt.rect(sx,sy,width,height)
+  if(state>0)pendingRestoreWindowState=state
+ }
+ function applyPendingRestoreWindowState(){
+  if(!pendingRestoreWindowState)return
+  const state=pendingRestoreWindowState;pendingRestoreWindowState=0
+  if(state===1)showMaximized();else if(state===2)showFullScreen()
+ }
+ // Placement verification runs once after the first show: with no saved
+ // placement at all (first run after the persistence update) the window
+ // opens centered; with a saved placement that no longer lies on the screen
+ // the window landed on (monitor removed or arrangement changed) it is
+ // re-centered there too — both via the same bounded-position helper used
+ // elsewhere in this file.
+ function verifyWindowPlacement(){
+  if(windowPlacementVerified||!visible)return
+  windowPlacementVerified=true
+  const area=desktop.screenGeometry(win)
+  if(!(area.width>0&&area.height>0))return
+  if(hadSavedWindowGeometry&&x>=area.x&&x<area.x+area.width&&y>=area.y&&y<area.y+area.height)return
+  const av=desktop.availableGeometry(win)
+  if(!(av.width>0&&av.height>0))return
+  const pos=desktop.boundedWindowPosition(Qt.rect(av.x+Math.max(0,(av.width-width)/2),av.y+Math.max(0,(av.height-height)/2),width,height),av)
+  x=pos.x;y=pos.y
+ }
+ onWidthChanged:{modernMaskTimer.restart();geometrySaveTimer.restart()}
+ onHeightChanged:{modernMaskTimer.restart();geometrySaveTimer.restart()}
  onUiScaleChanged:modernMaskTimer.restart()
+ onXChanged:geometrySaveTimer.restart()
+ onYChanged:geometrySaveTimer.restart()
  function setSkinScale(percent){skinScale=Math.max(100,Math.min(400,Math.round(percent/25)*25))/100;if(ready)settings.write("skinScale",Math.round(skinScale*100));if(skinWindow)fitSkinWindow()}
  maximumWidth:gameMode?440:skinWindow?Math.round(classicSkin.definition.window.width*skinScale):16777215
  maximumHeight:gameMode?gameWindowHeight:skinWindow?Math.round(classicSkin.definition.window.height*skinScale):16777215
- onVisibilityChanged:{const state=win.visibility;if(gameMode&&(state===Window.Maximized||state===Window.FullScreen)){showNormal();Qt.callLater(positionGameAtCorner)}modernMaskTimer.restart()}
+ onVisibilityChanged:{const state=win.visibility;if(state===Window.Windowed||state===Window.AutomaticVisibility)win.lastNormalWindowGeometry=Qt.rect(win.x,win.y,win.width,win.height);if(gameMode&&(state===Window.Maximized||state===Window.FullScreen)){showNormal();Qt.callLater(positionGameAtCorner)}geometrySaveTimer.restart();if(win.visible)Qt.callLater(function(){win.applyPendingRestoreWindowState();win.verifyWindowPlacement()});modernMaskTimer.restart()}
+ onClosing:{persistWindowGeometry()}
  minimumWidth:gameMode?440:skinWindow?Math.round(classicSkin.definition.window.width*skinScale):Math.round(Math.min(logicalMinimumWidth,desktop.availableGeometry(win).width))
  minimumHeight:gameMode?gameWindowHeight:skinWindow?Math.round(classicSkin.definition.window.height*skinScale):Math.round(Math.min(logicalMinimumHeight,desktop.availableGeometry(win).height))
  title: demoMode ? win.tr("Sonar — demonstração") : "Sonar"; color: roundedWindow?"transparent":base
@@ -299,7 +354,7 @@ ApplicationWindow {
  function restoreFactory() {
   activeSkin=0;desktop.reset();developerMode=false;collectionGlassOpacity=.42;collectionGlassSaturation=1;moduleAnimationMs=400;neighborOpacity=.35;nowPlayingDurationMs=3600;nowPlayingPosition=0;nowPlayingEffect=0;nowPlayingBottomOffset=24;nowPlayingNotifications=true;updateNotifications=true;discordRichPresenceEnabled=false;backgroundMotion=true;backgroundEffect=3;smoothTransitions=false;transitionMs=400;navigationIconMotion=true;navLabelsHidden=false;reducedMotion=false;railMode=1;theme=0;closeToTray=false;soundVolume=70;previousVolume=70
   playing=false;position=0;naturalQueue=[];playbackHistory=[];historyCursor=-1;tab=0;selectedId="";selectedIds=[];selectionAnchor="";sortColumn=5;ascending=true;search.text="";pinned=false;desktop.setAlwaysOnTop(false)
-  visualLyricsEnabled=false;visualLyricsCompact=true;visualLyricsAlign=1;visualLyricsOpacity=0.9;compact=false;immersive=false;eqOpen=false;lyricsOpen=false;lyricsWidth=340;visualQuality=50;visualizationMode=1;visualPreset=0;autoVisualPreset=true;visualInterval=15;shuffle=false;repeatMode=0;navigationPlaylistsEnabled=true;navigationLyricsEnabled=true;navigationWavesEnabled=true;navigationEqualizerEnabled=true;navigationVisualizerEnabled=true
+  visualLyricsMode=1;visualLyricsPosition=7;visualLyricsPositionUserSet=false;visualLyricsOpacity=0.9;compact=false;immersive=false;eqOpen=false;lyricsOpen=false;lyricsWidth=340;visualQuality=50;visualizationMode=1;visualPreset=0;autoVisualPreset=true;visualInterval=20;shuffle=false;repeatMode=0;navigationPlaylistsEnabled=true;navigationLyricsEnabled=true;navigationWavesEnabled=true;navigationEqualizerEnabled=true;navigationVisualizerEnabled=true
   customTheme={enabled:false,accent:"#c6d85b",base:"#292c29",surface:"#131716"};visualPresetPath="";eqEnabled=true;preset.currentIndex=0;applyPreset(0);audioEngine.clear();catalog.reset();let restoredTracks=catalog.tracks;current=restoredTracks[5]||restoredTracks[0]||emptyTrack
   layoutMode=0;fitScale(100);modernShell.closePanels();width=540;height=760;savedSize=Qt.size(540,760)
  }
@@ -317,10 +372,12 @@ ApplicationWindow {
   soundVolume=Math.max(0,Math.min(100,Number(settings.read("volume",70))))
   visualizationMode=Math.max(0,Math.min(1,Number(settings.read("visualizationMode",1))));visualPreset=Math.max(0,Number(settings.read("visualPreset",0)));autoVisualPreset=settings.read("autoVisualPreset",true)
   visualPresetPath=String(settings.read("visualPresetPath",""))
-  visualInterval=Math.max(10,Math.min(60,Number(settings.read("visualInterval",15))||15))
+  visualInterval=Math.max(10,Math.min(60,Number(settings.read("visualInterval",20))||20))
   visualQuality=Math.max(25,Math.min(100,Math.round((Number(settings.read("visualQuality",50))||50)/25)*25))
-  visualLyricsEnabled=settings.read("visualLyricsEnabled",false);visualLyricsCompact=settings.read("visualLyricsCompact",true)
-  visualLyricsAlign=Math.max(0,Math.min(2,Number(settings.read("visualLyricsAlign",1))))
+  let legacyLyricsEnabled=settings.read("visualLyricsEnabled",false),legacyLyricsCompact=settings.read("visualLyricsCompact",true)
+  visualLyricsMode=Math.max(0,Math.min(2,Number(settings.read("visualLyricsMode",legacyLyricsEnabled?(legacyLyricsCompact?1:2):1))))
+  visualLyricsPosition=Math.max(0,Math.min(8,Number(settings.read("visualLyricsPosition",visualLyricsMode===2?3:7))))
+  visualLyricsPositionUserSet=settings.read("visualLyricsPositionUserSet",false)
   visualLyricsOpacity=Math.max(0.15,Math.min(1,Number(settings.read("visualLyricsOpacity",0.9))))
   lyricsWidth=Math.max(260,Math.min(800,Number(settings.read("lyricsWidth",340))||340))
   navigationPlaylistsEnabled=settings.read("navigationPlaylistsEnabled",true);navigationLyricsEnabled=settings.read("navigationLyricsEnabled",true)
@@ -329,7 +386,7 @@ ApplicationWindow {
   scheduleRows()
   let savedEq=settings.read("eqValues",[0,0,0,0,0,0,0,0,0,0]);if(savedEq&&savedEq.length===10)eqValues=Array.from(savedEq,v=>Math.max(-12,Math.min(12,Number(v)||0)))
   preamp=Math.max(-12,Math.min(12,Number(settings.read("eqPreamp",0))||0));eqEnabled=settings.read("eqEnabled",true);syncEqualizer()
-  fitScale(Number(settings.read("scale",100)));audioEngine.volume=soundVolume/100;queueSortColumn=Math.max(0,Math.min(6,Number(settings.read("queueSortColumn",sortColumn))));queueAscending=settings.read("queueAscending",ascending);sortColumn=queueSortColumn;ascending=queueAscending;ready=true;restorePlaybackSession();if(typeof discordPresence!=="undefined"){discordPresence.enabled=discordRichPresenceEnabled;syncDiscordPresence()}
+  fitScale(Number(settings.read("scale",100)));restoreWindowGeometry();audioEngine.volume=soundVolume/100;queueSortColumn=Math.max(0,Math.min(6,Number(settings.read("queueSortColumn",sortColumn))));queueAscending=settings.read("queueAscending",ascending);sortColumn=queueSortColumn;ascending=queueAscending;ready=true;restorePlaybackSession();if(typeof discordPresence!=="undefined"){discordPresence.enabled=discordRichPresenceEnabled;syncDiscordPresence()}
  }
  onThemeChanged:{if(ready)settings.write("theme",theme);modernMaskTimer.restart()}
  onIdentityChanged:if(ready)desktop.updateIcon(identity)
@@ -359,7 +416,7 @@ ApplicationWindow {
  property bool immersive: false
  readonly property bool modernVisualization:!gameMode&&!skinWindow&&modernShell.page===4&&(modernShell.split||!modernShell.fullPlayerVisible)
  property int visualizationMode:1
- property int visualInterval:15
+ property int visualInterval:20
  onVisualIntervalChanged:{if(visualInterval<10||visualInterval>60){visualInterval=Math.max(10,Math.min(60,visualInterval));return}if(ready)settings.write("visualInterval",visualInterval)}
  property int visualQuality:50
  onVisualQualityChanged:if(ready)settings.write("visualQuality",visualQuality)
@@ -383,6 +440,7 @@ ApplicationWindow {
  }
  function restoreVisualPreset(candidate){
   let view=candidate||activeVisualizationView;if(!view||!view.presetNames.length)return
+  if(view.presetNames.length)visualPresetNamesCache=view.presetNames
   let index=view.presetIndexForPath(visualPresetPath)
   visualPreset=index>=0?index:Math.min(visualPreset,view.presetNames.length-1)
   visualPresetPath=view.presetPath(visualPreset)
@@ -390,16 +448,26 @@ ApplicationWindow {
  }
  function openPresetBrowser(){preferences.close();visualizationMode=1;setMode(2);Qt.callLater(function(){presetBrowser.open()})}
  property bool autoVisualPreset:true
+ // Cache of the preset catalog: seeded from the PresetStore at startup so
+ // the right-click effect list is populated from the first moment - the
+ // projectM loader (and thus the live view) only activates in the
+ // visualizer/immersive slots. restoreVisualPreset refreshes it whenever
+ // the live catalog is available.
+ property var visualPresetNamesCache:desktop.visualPresetNames()
  onVisualizationModeChanged:if(ready)settings.write("visualizationMode",visualizationMode)
  onVisualPresetChanged:if(ready){settings.write("visualPreset",visualPreset);if(activeVisualizationView){visualPresetPath=activeVisualizationView.presetPath(visualPreset);settings.write("visualPresetPath",visualPresetPath)}}
  onAutoVisualPresetChanged:if(ready)settings.write("autoVisualPreset",autoVisualPreset)
  function nextVisualPreset(){let view=activeVisualizationView;if(view&&view.presetNames.length>1)visualPreset=(visualPreset+1+Math.floor(Math.random()*(view.presetNames.length-1)))%view.presetNames.length}
+ // Left-click over the visualizer: sequential next effect in the fixed
+ // catalog order; the auto/manual mode is never changed here (auto keeps
+ // its random 20 s rotation, manual keeps the stable catalog sequence).
+ function advanceVisualPreset(){let view=activeVisualizationView||visualizationLoader.item;let count=view&&view.presetNames&&view.presetNames.length?view.presetNames.length:visualPresetNamesCache.length;if(count>1)visualPreset=(visualPreset+1)%count}
  Binding {target:audioEngine;property:"visualizationEnabled";value:(win.immersive||win.modernVisualization||win.skinWindow)&&win.visualizationMode===1&&win.visible&&win.visibility!==Window.Minimized&&win.playing&&win.activeVisualizationView!==null&&win.activeVisualizationView.initialized}
  Timer {objectName:"visualPresetTimer";interval:win.visualInterval*1000;repeat:true;running:(win.immersive||win.modernVisualization||win.skinWindow)&&win.visualizationMode===1&&win.autoVisualPreset&&win.playing&&win.visible&&win.visibility!==Window.Minimized&&!presetBrowser.visible&&!themeEditor.visible;onTriggered:win.nextVisualPreset()}
  // One renderer follows the presentation slot; changing skins never recreates it.
  Loader {
   id:visualizationLoader;objectName:"visualizationLoader"
-  parent:(win.immersive||win.modernVisualization)?visualizationViewport:win.skinVisualizationSlot||win.contentItem
+  parent:(win.immersive||win.modernVisualization)?visualizerClipContent:win.skinVisualizationSlot||win.contentItem
   anchors.fill:parent
   active:win.visualizationMode===1&&(win.immersive||win.modernVisualization||win.activeSkin!==0)
   visible:(win.immersive||win.modernVisualization||win.skinWindow&&win.skinVisualizationSlot!==null)&&(!item||item.error==="")
@@ -413,14 +481,22 @@ ApplicationWindow {
   }
   onLoaded:{win.restoreVisualPreset(item);win.applyPendingSkinPreset()}
  }
- property bool visualLyricsEnabled:false
- property bool visualLyricsCompact:true
- property int visualLyricsAlign:1
+ // Lyrics over the visualizer: mode 0 off / 1 partial (3 lines, subtitle
+ // style) / 2 full. Position is a 3x3 slot grid (0 top-left ... 8 bottom-
+ // right); defaults until the user picks one in Settings: partial behaves
+ // like movie subtitles (bottom-center, 7), full sits mid-left (3).
+ property int visualLyricsMode:1 // partial lyrics over the visualizer is the shipping default
+ property int visualLyricsPosition:7
+ property bool visualLyricsPositionUserSet:false
  property real visualLyricsOpacity:0.9
- onVisualLyricsEnabledChanged:if(ready)settings.write("visualLyricsEnabled",visualLyricsEnabled)
- onVisualLyricsCompactChanged:if(ready)settings.write("visualLyricsCompact",visualLyricsCompact)
- onVisualLyricsAlignChanged:if(ready)settings.write("visualLyricsAlign",visualLyricsAlign)
+ onVisualLyricsModeChanged:if(ready)settings.write("visualLyricsMode",visualLyricsMode)
+ onVisualLyricsPositionChanged:if(ready)settings.write("visualLyricsPosition",visualLyricsPosition)
+ onVisualLyricsPositionUserSetChanged:if(ready)settings.write("visualLyricsPositionUserSet",visualLyricsPositionUserSet)
  onVisualLyricsOpacityChanged:if(ready)settings.write("visualLyricsOpacity",visualLyricsOpacity)
+ function setVisualLyricsMode(mode){
+  visualLyricsMode=Math.max(0,Math.min(2,mode))
+  if(!visualLyricsPositionUserSet)visualLyricsPosition=visualLyricsMode===2?3:7
+ }
  // Bottom navigation customization (Settings > Aparência > Navegação). All
  // optional destinations default to visible; Tracks/Artists/Settings are
  // mandatory and intentionally not configurable here.
@@ -522,7 +598,7 @@ ApplicationWindow {
  LocalLyrics {
   id:localLyrics;objectName:"localLyrics"
   metadata:({title:win.current.title||"",artist:win.current.artist||"",album:win.current.album||"",seconds:win.current.seconds||0})
-  onlineEnabled:sourceMode==="online"&&(win.lyricsOpen||(!win.gameMode&&modernWords.visible&&modernShell.rightSection===1)||(win.gameMode&&win.gameInfoMode===1)||(win.skinWindow&&classicSkin.lyricsOpen)||((win.immersive||win.modernVisualization)&&win.visualLyricsEnabled))&&!win.demoMode
+  onlineEnabled:sourceMode==="online"&&(win.lyricsOpen||(!win.gameMode&&modernWords.visible&&modernShell.rightSection===1)||(win.gameMode&&win.gameInfoMode===1)||(win.skinWindow&&classicSkin.lyricsOpen)||((win.immersive||win.modernVisualization)&&win.visualLyricsMode!==0))&&!win.demoMode
   source:win.demoMode?"":(win.current.fileUrl||"")
   position:String(audioEngine.source)===String(source)?audioEngine.position:0
  }
@@ -820,14 +896,44 @@ ApplicationWindow {
   onPointChanged:{let p=point.position;if(p.x!==lastPosition.x||p.y!==lastPosition.y){lastPosition=p;win.railHover=p.x<56&&p.y>34}}
   onHoveredChanged:{if(!hovered)win.railHover=false;}
  }
- TapHandler {acceptedButtons:Qt.RightButton;onTapped:contextMenu.popup(point.position.x,point.position.y)}
+ // Right-click anywhere in the player opens the same unified menu
+ // (themes, visualizer submenu, game mode, settings).
+ TapHandler {acceptedButtons:Qt.RightButton;onTapped:(point,button)=>contextMenu.popup(point.position.x,point.position.y)}
  ThemeMenu { roles:win.themeRoles;id:contextMenu;objectName:"playerContextMenu";accent:win.accent;surface:win.surface
+  // Unified player menu (right-click anywhere): Temas, a Visualizer submenu
+  // (Effects + Lyrics), Modo Jogo (L) and Configurações. "Sair do Sonar" was
+  // intentionally removed from here - the tray menu still offers quit.
   PresentationMenu {player:win;category:"themes";roles:win.themeRoles}
-  ThemeMenuItem {text:win.tr("Visualização");checkable:true;checked:win.modernVisualization;onTriggered:modernShell.showSection(4)}
+  ThemeMenu {roles:win.themeRoles;id:contextVisualizerMenu;objectName:"contextVisualizerMenu";title:win.tr("Visualização");accent:win.accent;surface:win.surface
+   ThemeMenu {roles:win.themeRoles;id:contextEffectsMenu;objectName:"contextEffectsMenu";title:win.tr("Efeitos");accent:win.accent;surface:win.surface
+    // Auto rotation is the first item; the effect list follows. Selecting an
+    // effect pins it (auto off) and switches to the projectM renderer.
+    ThemeMenuItem {objectName:"autoVisualPresetItem";text:win.tr("Auto");accent:win.accent;surface:win.surface;checkable:true;checked:win.autoVisualPreset;onTriggered:win.autoVisualPreset=!win.autoVisualPreset}
+    MenuSeparator {}
+    // Dynamic items follow the Instantiator+insertItem pattern used by the
+    // GameOverlay menus (a plain Repeater does not populate Menu count/width
+    // correctly). Offset 2: Auto(0), separator(1). Display strips the
+    // "Sonar - " branding prefix so the list reads as plain effect names.
+    Instantiator {
+     model:win.visualPresetNamesCache
+     delegate:ThemeMenuItem {accent:win.accent;surface:win.surface;objectName:"visualPresetChoice"+index;required property var modelData;required property int index;text:modelData.indexOf("Sonar - ")===0?modelData.substring(8):modelData;checkable:true;checked:!win.autoVisualPreset&&win.activeVisualizationView!==null&&win.activeVisualizationView.presetIndex===index;onTriggered:{win.visualizationMode=1;win.visualPreset=index;win.autoVisualPreset=false}}
+     onObjectAdded:(index,object)=>contextEffectsMenu.insertItem(2+index,object)
+     onObjectRemoved:(index,object)=>contextEffectsMenu.removeItem(object)
+    }
+    MenuSeparator {}
+    // Opens the file picker directly (no intermediate browser dialog).
+    ThemeMenuItem {objectName:"addVisualPresetsItem";text:win.tr("Adicionar efeitos…");accent:win.accent;surface:win.surface;onTriggered:{let view=win.activeVisualizationView;if(!view||!view.presetImportAvailable)return;let files=desktop.chooseVisualPresets();if(files&&files.length){view.importPresets(files);win.visualPresetNamesCache=view.presetNames}}}
+   }
+   ThemeMenu {roles:win.themeRoles;id:contextLyricsMenu;objectName:"contextLyricsMenu";title:win.tr("Letras");accent:win.accent;surface:win.surface
+    // Lyrics ride over the visualizer, movie-subtitle style. Slot position is
+    // configurable in Settings > Biblioteca > Letras sobre a visualização.
+    ThemeMenuItem {objectName:"visualLyricsOffItem";text:win.tr("Desligado");accent:win.accent;surface:win.surface;checkable:true;checked:win.visualLyricsMode===0;onTriggered:win.setVisualLyricsMode(0)}
+    ThemeMenuItem {objectName:"visualLyricsPartialItem";text:win.tr("Parcial (3 linhas)");accent:win.accent;surface:win.surface;checkable:true;checked:win.visualLyricsMode===1;onTriggered:win.setVisualLyricsMode(1)}
+    ThemeMenuItem {objectName:"visualLyricsFullItem";text:win.tr("Letra completa");accent:win.accent;surface:win.surface;checkable:true;checked:win.visualLyricsMode===2;onTriggered:win.setVisualLyricsMode(2)}
+   }
+  }
   ThemeMenuItem {objectName:"gameContextEntry";text:win.tr("Modo Jogo (L)");accent:win.accent;surface:win.surface;onTriggered:win.enterGameMode()}
   ThemeMenuItem {text:win.tr("Configurações");accent:win.accent;surface:win.surface;onTriggered:preferences.open()}
-  MenuSeparator {}
-  ThemeMenuItem {text:win.tr("Sair do Sonar");accent:win.accent;surface:win.surface;onTriggered:desktop.quit()}
  }
 
  PirateToast {id:pirateToast;objectName:"pirateToast";z:200;anchors.horizontalCenter:parent.horizontalCenter;anchors.top:parent.top;anchors.topMargin:52;translate:win.tr;accent:win.accent;surface:win.surface;reducedMotion:win.reducedMotion}
@@ -1025,6 +1131,13 @@ ApplicationWindow {
       ColumnLayout {visible:preferences.section===2;Layout.fillWidth:true;spacing:12
     SettingsSection {title:win.tr("Letras");accent:win.accent;Layout.fillWidth:true}
     Label {text:win.tr("O modo local procura letras embutidas e arquivos locais. Use o botão em Letras para alternar para a busca online.");wrapMode:Text.Wrap;Layout.fillWidth:true;font.pixelSize:12}
+    SettingsSection {title:win.tr("Letras sobre a visualização");accent:win.accent;Layout.fillWidth:true}
+    Label {text:win.tr("Escolha o slot onde as legendas aparecem sobre o visualizador. Padrão: parcial no inferior centralizado, completa no meio esquerdo.");wrapMode:Text.Wrap;Layout.fillWidth:true;font.pixelSize:11}
+    Grid {columns:3;rowSpacing:4;columnSpacing:4
+     Repeater {model:[{glyph:"↖",name:"Canto superior esquerdo"},{glyph:"↑",name:"Topo central"},{glyph:"↗",name:"Canto superior direito"},{glyph:"←",name:"Meio esquerdo"},{glyph:"·",name:"Meio centro"},{glyph:"→",name:"Meio direito"},{glyph:"↙",name:"Canto inferior esquerdo"},{glyph:"↓",name:"Centro inferior"},{glyph:"↘",name:"Canto inferior direito"}]
+      MetalButton {required property var modelData;required property int index;objectName:"visualLyricsPosition"+index;text:modelData.glyph;accent:win.accent;goldFinish:win.goldTheme;lit:win.visualLyricsPosition===index;implicitWidth:64;implicitHeight:38;Accessible.name:win.tr(modelData.name);DesktopToolTip.visible:hovered;DesktopToolTip.text:win.tr(modelData.name);onClicked:{win.visualLyricsPosition=index;win.visualLyricsPositionUserSet=true}}
+     }
+    }
       }
       ColumnLayout {visible:preferences.section===4;Layout.fillWidth:true;spacing:12
     SettingsSection {title:win.tr("Posição e abertura");accent:win.accent;Layout.fillWidth:true}
@@ -1135,7 +1248,7 @@ ApplicationWindow {
    opacity:win.railMode!==2&&(win.railMode===1||win.railHover)?1:0;enabled:opacity>0.95;Behavior on opacity {NumberAnimation {duration:win.effectsEnabled?500:0;easing.type:Easing.InOutQuad}} spacing:6
    MetalButton {implicitHeight:win.compact?28:36;objectName:"statisticsSoon";symbol:"waves";goldFinish:win.goldTheme;text:"≋";accent:win.accent;onClicked:statisticsWindow.open();Accessible.name:win.tr("Estatísticas");DesktopToolTip.visible:hovered;DesktopToolTip.text:Accessible.name}
    MetalButton {implicitHeight:win.compact?28:36;goldFinish:win.goldTheme;objectName:"equalizerButton";text:"☷";visible:!win.compact&&!win.immersive;lit:win.eqOpen;accent:win.accent;onClicked:{let area=desktop.availableGeometry(win);win.eqOpen=!win.eqOpen;win.fitScaleInArea(win.uiScale*100,area)} DesktopToolTip.visible:hovered;DesktopToolTip.text:win.tr("Equalizador")}
-   MetalButton {implicitHeight:win.compact?28:36;goldFinish:win.goldTheme;objectName:"lyricsButton";symbol:"lyrics";text:"♫";visible:!win.compact;lit:win.immersive?win.visualLyricsEnabled:win.lyricsOpen;accent:win.accent;onClicked:{if(win.immersive)win.visualLyricsEnabled=!win.visualLyricsEnabled;else{let area=desktop.availableGeometry(win);win.lyricsOpen=!win.lyricsOpen;win.fitScaleInArea(win.uiScale*100,area)}} DesktopToolTip.visible:hovered;DesktopToolTip.text:win.tr("Letras")}
+   MetalButton {implicitHeight:win.compact?28:36;goldFinish:win.goldTheme;objectName:"lyricsButton";symbol:"lyrics";text:"♫";visible:!win.compact;lit:win.immersive?win.visualLyricsMode!==0:win.lyricsOpen;accent:win.accent;onClicked:{if(win.immersive)win.setVisualLyricsMode(win.visualLyricsMode===0?1:0);else{let area=desktop.availableGeometry(win);win.lyricsOpen=!win.lyricsOpen;win.fitScaleInArea(win.uiScale*100,area)}} DesktopToolTip.visible:hovered;DesktopToolTip.text:win.tr("Letras")}
    MetalButton {implicitHeight:win.compact?28:36;goldFinish:win.goldTheme;objectName:"visualModeButton";symbol:"visualizer";text:"▧";lit:win.immersive;accent:win.accent;onClicked:win.setMode(win.immersive?0:2);Accessible.name:win.tr("Visualização / normal (Ctrl+Shift+V)");DesktopToolTip.visible:hovered;DesktopToolTip.text:Accessible.name}
    Item {Layout.preferredHeight:0}
    MetalButton {implicitHeight:win.compact?28:36;objectName:"railAutoHide";goldFinish:win.goldTheme;text:"↔";lit:win.railMode===0;accent:win.accent;onClicked:win.railMode=win.railMode===0?1:0;Accessible.name:win.railMode===0?win.tr("Auto-hide: on"):win.tr("Auto-hide: off");DesktopToolTip.visible:hovered;DesktopToolTip.text:Accessible.name}
@@ -1179,23 +1292,41 @@ ApplicationWindow {
     Layout.fillWidth:true;Layout.preferredHeight:188;Layout.fillHeight:win.compact
     visible:!win.immersive
    }
-   Rectangle {
+   Item {
     id:visualizationViewport;objectName:"visualizationViewport"
-    visible:win.modernVisualization;Layout.fillWidth:true;Layout.fillHeight:true;color:win.surface
+    visible:win.modernVisualization;Layout.fillWidth:true;Layout.fillHeight:true
+    readonly property var visCornerRadii:win.fullSquircle?[16,16,16,16]:[3,3,3,3]
+    SquircleSurface {anchors.fill:parent;color:win.surface;radius:0;cornerRadii:visualizationViewport.visCornerRadii}
+    // projectM fills the whole viewport, so it is clipped to the squircle; the
+    // spectrum, lyrics and title keep inner margins and stay outside the clip.
+    SquircleClip {
+     anchors.fill:parent;maskingEnabled:true;cornerRadii:visualizationViewport.visCornerRadii
+     Item {id:visualizerClipContent;anchors.fill:parent}
+    }
     Spectrum {visible:win.visualizationMode===0||(visualizationLoader.item&&visualizationLoader.item.error!=="");simulated:win.demoMode;sourceLevels:audioEngine.spectrum;anchors.fill:parent;anchors.leftMargin:35;anchors.rightMargin:35;anchors.topMargin:130;anchors.bottomMargin:65;accent:win.accent;running:win.playing}
     Label {visible:visualizationLoader.item&&visualizationLoader.item.error!=="";text:visualizationLoader.item?win.tr(visualizationLoader.item.error):"";anchors.top:parent.top;anchors.topMargin:50;anchors.horizontalCenter:parent.horizontalCenter;color:win.accent}
-    VisualLyrics {z:1;objectName:"visualLyricsOverlay";anchors.fill:parent;anchors.topMargin:65;anchors.bottomMargin:65;anchors.leftMargin:Math.max(55,parent.width*0.08);anchors.rightMargin:Math.max(55,parent.width*0.08);visible:win.visualLyricsEnabled&&localLyrics.lines.length>0;opacity:win.visualLyricsOpacity;lyrics:localLyrics;compact:win.visualLyricsCompact;alignment:win.visualLyricsAlign;accent:win.accent;emptyText:win.tr(localLyrics.message)||win.tr("Buscando letras…");unsyncedText:win.tr("Letra sem sincronização");fontScale:win.uiScale}
-    Label {z:1;objectName:"immersiveTitle";text:win.current.artist ? win.artistText(win.current.artist)+" - "+win.current.title : win.current.title;textFormat:Text.PlainText;anchors.top:parent.top;anchors.topMargin:18;anchors.left:parent.left;anchors.right:parent.right;anchors.margins:18;horizontalAlignment:Text.AlignHCenter;elide:Text.ElideRight;font.pixelSize:20;font.bold:true;color:win.accent;style:Text.Outline;styleColor:"#151a13"}
-     TapHandler {acceptedButtons:Qt.RightButton;onTapped:visualEffectsMenu.popup(visualizationViewport,point.position.x,point.position.y)}
-     ThemeMenu {id:visualEffectsMenu;objectName:"visualEffectsMenu";roles:win.themeRoles;accent:win.accent;surface:win.surface
-      ThemeMenuItem {objectName:"visualModeSpectrumItem";text:win.tr("Espectro");checkable:true;checked:win.visualizationMode===0;onTriggered:win.visualizationMode=0}
-      ThemeMenuItem {objectName:"visualModeProjectMItem";text:"projectM";checkable:true;checked:win.visualizationMode===1;onTriggered:win.visualizationMode=1}
-      MenuSeparator {}
-      ThemeMenuItem {objectName:"nextVisualPresetItem";text:win.tr("Próximo efeito");enabled:win.visualizationMode===1;onTriggered:win.nextVisualPreset()}
-      ThemeMenuItem {objectName:"allVisualPresetsItem";text:win.tr("Todos os efeitos…");enabled:win.visualizationMode===1;onTriggered:win.openPresetBrowser()}
-      MenuSeparator {}
-      ThemeMenuItem {objectName:"autoVisualPresetItem";text:win.tr("Automático (troca a cada %1 s)").arg(win.visualInterval);checkable:true;checked:win.autoVisualPreset;enabled:win.visualizationMode===1;onTriggered:win.autoVisualPreset=!win.autoVisualPreset}
-     }
+    // Lyrics ride over the visualizer without being boxed into a cell: the
+    // overlay spans the viewport safe area (small inset from the window
+    // edges) and the chosen slot only orients the block - columns align the
+    // text left/center/right, rows place it top/middle/bottom. Defaults
+    // until the user picks a slot: partial behaves like movie subtitles
+    // (bottom-center), full lyrics sit mid-left.
+    Item {id:visualLyricsPlacement;objectName:"visualLyricsPlacement";z:1
+     readonly property real safeX:Math.max(45,visualizationViewport.width*0.06)
+     readonly property real safeW:Math.max(120,visualizationViewport.width-2*safeX)
+     readonly property real safeY:60
+     readonly property real safeH:Math.max(120,visualizationViewport.height-safeY-45)
+     readonly property int lyricCol:win.visualLyricsPosition%3
+     readonly property int lyricRow:Math.floor(win.visualLyricsPosition/3)
+     readonly property bool lyricPartial:win.visualLyricsMode===1
+     readonly property real boxH:lyricPartial?Math.min(130,safeH):safeH*0.82
+     x:safeX;y:lyricRow===0?safeY:lyricRow===1?safeY+(safeH-boxH)/2:visualizationViewport.height-45-boxH;width:safeW;height:boxH
+     visible:win.visualLyricsMode!==0&&localLyrics.lines.length>0
+     VisualLyrics {anchors.fill:parent;objectName:"visualLyricsOverlay";lyrics:localLyrics;compact:visualLyricsPlacement.lyricPartial;alignment:visualLyricsPlacement.lyricCol;opacity:win.visualLyricsOpacity;accent:win.accent;emptyText:win.tr(localLyrics.message)||win.tr("Buscando letras…");unsyncedText:win.tr("Letra sem sincronização");recenterText:win.tr("Centralizar lyrics");fontScale:win.uiScale}
+    }
+    // Left-click over the visualizer advances to the next effect while
+     // keeping the current auto/manual mode.
+     TapHandler {acceptedButtons:Qt.LeftButton;onSingleTapped:win.advanceVisualPreset()}
 
    }
    SquircleSurface {

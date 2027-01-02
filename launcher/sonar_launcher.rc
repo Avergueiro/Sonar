@@ -1,0 +1,38 @@
+// sonar_launcher.rc — embedded icon (+ minimal version resource) for
+// sonar-launcher.exe. The desktop/Start-Menu shortcuts created by the Inno
+// installer target THIS exe, so without an icon resource they would fall back
+// to the generic Windows icon. Keep VERSIONINFO in sync with the other rc.
+// Icon path is relative to THIS file (launcher\).
+
+#include <windows.h>
+
+1 ICON "../assets/icons/sonar.ico"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 1,22,4,0
+ PRODUCTVERSION 1,22,4,0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "080904b0"
+        BEGIN
+            VALUE "CompanyName", "Sonar"
+            VALUE "FileDescription", "Sonar Launcher"
+            VALUE "FileVersion", "1.22.4.0"
+            VALUE "InternalName", "sonar-launcher"
+            VALUE "LegalCopyright", "Sonar"
+            VALUE "OriginalFilename", "sonar-launcher.exe"
+            VALUE "ProductName", "Sonar"
+            VALUE "ProductVersion", "1.22.4.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x809, 1200
+    END
+END

@@ -1,0 +1,20 @@
+# Build directories and artifacts
+build/
+dist/
+test-install/
+run-profile/
+profile/
+
+# Logs
+*.log
+
+# Local CMake / user files
+CMakeUserPresets.json
+CMakeCache.txt
+cmake_install.cmake
+
+# Windows / IDE
+.vs/
+*.user
+Thumbs.db
+desktop.ini

@@ -15,9 +15,10 @@ if(NOT MSVC)
 endif()
 
 add_compile_definitions(SONAR_VERSION="${PROJECT_VERSION}")
-# Phase 0/1/2 skeleton: visualization disabled (projectM arrives in a later phase);
-# MPRIS is Linux-only (reference CMakeLists lines 16-20).
-add_compile_definitions(SONAR_ENABLE_PROJECTM=0 SONAR_PROJECTM_MODERN=0 SONAR_ENABLE_MPRIS=0)
+# projectM 4 visualization enabled (roadmap 3.5): Windows prebuilt deps in
+# deps/projectm4 (projectM 4.1.8 + GLEW; local framebuffer patch — see the
+# reference PROJECTM-WINDOWS.md). MPRIS is Linux-only (reference lines 16-20).
+add_compile_definitions(SONAR_ENABLE_PROJECTM=1 SONAR_PROJECTM_MODERN=1 SONAR_ENABLE_MPRIS=0)
 set(SONAR_UPDATE_REPOSITORY "Avergueiro/Sonar" CACHE STRING "Public GitHub owner/repo for release updates")
 if(SONAR_UPDATE_REPOSITORY AND NOT SONAR_UPDATE_REPOSITORY MATCHES "^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$")
  message(FATAL_ERROR "SONAR_UPDATE_REPOSITORY must be a GitHub owner/repo")
@@ -33,6 +34,17 @@ find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 OpenG
 include(cmake/CheckQtToolchain.cmake)
 qt_standard_project_setup()
 include(cmake/Dependencies.cmake)
+
+# --- projectM 4 (roadmap 3.5): vendored Windows prebuilt in deps/projectm4 ---
+# The projectM4 package config calls find_dependency(GLEW) on Windows; the
+# bundled GLEW config/headers/lib resolve through the same prefix path.
+list(PREPEND CMAKE_PREFIX_PATH "${CMAKE_CURRENT_SOURCE_DIR}/deps/projectm4")
+find_package(projectM4 4.1.8 REQUIRED CONFIG NAMES projectM4 libprojectM)
+find_package(GLEW REQUIRED)
+# Shared by sonar-modern and every QML-loading test suite (they all previously
+# compiled the ProjectMView stub; now they compile the projectM 4 host).
+set(SONAR_PROJECTM_SOURCES src/ProjectMViewModern.cpp src/ProjectMPaths.h src/ProjectMView.h)
+set(SONAR_PROJECTM_LINKS libprojectM::projectM GLEW::GLEW)
 
 # --- Shared core static libraries (vendored, unchanged from reference) ---
 add_library(sonar_presets STATIC src/PresetStore.cpp src/PresetStore.h)
@@ -69,7 +81,7 @@ qt_add_executable(sonar-modern WIN32
  src/DiscordRichPresence.cpp src/DiscordRichPresence.h
  src/DiscordIpc.cpp src/DiscordIpc.h
  src/EasterEggController.cpp src/EasterEggController.h
- src/ProjectMViewDisabled.cpp src/ProjectMView.h
+ ${SONAR_PROJECTM_SOURCES}
  src/UpdateService.cpp src/UpdateService.h src/UpdateHandoff.cpp src/UpdateHandoff.h
  src/LocalLyrics.cpp src/LocalLyrics.h
  src/OnlineLyrics.cpp src/OnlineLyrics.h
@@ -109,9 +121,22 @@ set(SONAR_APP_RESOURCES ${SONAR_QML_RESOURCES}
  "references/icons-modes/sonar music player maelstrom mode ver1.png"
  "references/icons-modes/sonar music player maelstrom neon mode ver2.png")
 qt_add_resources(sonar-modern ui PREFIX "/" FILES ${SONAR_APP_RESOURCES})
-target_link_libraries(sonar-modern PRIVATE sonar_platform sonar_audio sonar_presets
+target_link_libraries(sonar-modern PRIVATE sonar_platform sonar_audio sonar_presets ${SONAR_PROJECTM_LINKS}
  Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::OpenGL Qt6::Network Qt6::Sql
  Sonar::TagLib Sonar::GStreamer)
+
+# projectM 4 runtime deployment next to sonar-modern.exe: the prebuilt DLLs
+# plus the 12 CC0 Sonar presets under data/projectM/presets (resolved by
+# ProjectMPaths.h; SONAR_PROJECTM_PRESET_DIR overrides at runtime). All test
+# executables land in the same output directory, so the DLLs resolve there too.
+add_custom_command(TARGET sonar-modern POST_BUILD
+ COMMAND ${CMAKE_COMMAND} -E copy_if_different
+  "${CMAKE_CURRENT_SOURCE_DIR}/deps/projectm4/bin/projectM-4.dll"
+  "${CMAKE_CURRENT_SOURCE_DIR}/deps/projectm4/bin/glew.dll"
+  $<TARGET_FILE_DIR:sonar-modern>
+ COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
+  "${CMAKE_CURRENT_SOURCE_DIR}/assets/projectM/presets"
+  "$<TARGET_FILE_DIR:sonar-modern>/data/projectM/presets")
 
 # --- Portable CTest suites (9; UI/UiTest excluded from Phase 0) ---
 include(CTest)
@@ -194,14 +219,14 @@ set_tests_properties(app-smoke PROPERTIES TIMEOUT 240)
 # and scenario names passed as QTest slot filters exactly like the reference.
 qt_add_executable(ui-test tests/UiTest.cpp
  src/UpdateService.cpp src/UpdateService.h src/UpdateHandoff.cpp src/UpdateHandoff.h
- src/ProjectMViewDisabled.cpp src/ProjectMView.h
+ ${SONAR_PROJECTM_SOURCES}
  src/Catalog.cpp src/Catalog.h src/PlaylistFile.cpp src/PlaylistFile.h
  src/LibraryStore.cpp src/LibraryStore.h src/MetadataReader.cpp src/MetadataReader.h
  src/SessionQueue.cpp src/SessionQueue.h
  src/LocalLyrics.cpp src/LocalLyrics.h src/OnlineLyrics.cpp src/OnlineLyrics.h
  src/ListeningStats.cpp src/ListeningStats.h src/EasterEggController.cpp src/EasterEggController.h)
 target_include_directories(ui-test PRIVATE src)
-target_link_libraries(ui-test PRIVATE sonar_platform sonar_audio sonar_presets
+target_link_libraries(ui-test PRIVATE sonar_platform sonar_audio sonar_presets ${SONAR_PROJECTM_LINKS}
  Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::OpenGL Qt6::Network Qt6::Sql Qt6::Test
  Sonar::TagLib Sonar::GStreamer)
 qt_add_resources(ui-test ui PREFIX "/" FILES ${SONAR_APP_RESOURCES})
@@ -237,14 +262,14 @@ add_test(NAME ui COMMAND ui-test -o -,txt
 # because the QML journey loads the real Main.qml in-process.
 qt_add_executable(library-import-test tests/LibraryImportTest.cpp
  src/UpdateService.cpp src/UpdateService.h src/UpdateHandoff.cpp src/UpdateHandoff.h
- src/ProjectMViewDisabled.cpp src/ProjectMView.h
+ ${SONAR_PROJECTM_SOURCES}
  src/Catalog.cpp src/Catalog.h src/PlaylistFile.cpp src/PlaylistFile.h
  src/LibraryStore.cpp src/LibraryStore.h src/MetadataReader.cpp src/MetadataReader.h
  src/SessionQueue.cpp src/SessionQueue.h
  src/LocalLyrics.cpp src/LocalLyrics.h src/OnlineLyrics.cpp src/OnlineLyrics.h
  src/ListeningStats.cpp src/ListeningStats.h src/EasterEggController.cpp src/EasterEggController.h)
 target_include_directories(library-import-test PRIVATE src)
-target_link_libraries(library-import-test PRIVATE sonar_platform sonar_audio sonar_presets
+target_link_libraries(library-import-test PRIVATE sonar_platform sonar_audio sonar_presets ${SONAR_PROJECTM_LINKS}
  Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::OpenGL Qt6::Network Qt6::Sql Qt6::Test
  Sonar::TagLib Sonar::GStreamer)
 qt_add_resources(library-import-test ui PREFIX "/" FILES ${SONAR_APP_RESOURCES})
@@ -257,14 +282,14 @@ add_test(NAME library-import COMMAND library-import-test -o -,txt)
 # with the stored fixtures + runtime WAVs as a six-track library.
 qt_add_executable(queue-session-test tests/QueueSessionTest.cpp
  src/UpdateService.cpp src/UpdateService.h src/UpdateHandoff.cpp src/UpdateHandoff.h
- src/ProjectMViewDisabled.cpp src/ProjectMView.h
+ ${SONAR_PROJECTM_SOURCES}
  src/Catalog.cpp src/Catalog.h src/PlaylistFile.cpp src/PlaylistFile.h
  src/LibraryStore.cpp src/LibraryStore.h src/MetadataReader.cpp src/MetadataReader.h
  src/SessionQueue.cpp src/SessionQueue.h
  src/LocalLyrics.cpp src/LocalLyrics.h src/OnlineLyrics.cpp src/OnlineLyrics.h
  src/ListeningStats.cpp src/ListeningStats.h src/EasterEggController.cpp src/EasterEggController.h)
 target_include_directories(queue-session-test PRIVATE src)
-target_link_libraries(queue-session-test PRIVATE sonar_platform sonar_audio sonar_presets
+target_link_libraries(queue-session-test PRIVATE sonar_platform sonar_audio sonar_presets ${SONAR_PROJECTM_LINKS}
  Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::OpenGL Qt6::Network Qt6::Sql Qt6::Test
  Sonar::TagLib Sonar::GStreamer)
 qt_add_resources(queue-session-test ui PREFIX "/" FILES ${SONAR_APP_RESOURCES})
@@ -370,14 +395,14 @@ set_tests_properties(waves-scroll PROPERTIES
 # AudioEngine, isolated profile; navigation state is the contract).
 qt_add_executable(nav-root-test tests/NavigationRootTest.cpp
  src/UpdateService.cpp src/UpdateService.h src/UpdateHandoff.cpp src/UpdateHandoff.h
- src/ProjectMViewDisabled.cpp src/ProjectMView.h
+ ${SONAR_PROJECTM_SOURCES}
  src/Catalog.cpp src/Catalog.h src/PlaylistFile.cpp src/PlaylistFile.h
  src/LibraryStore.cpp src/LibraryStore.h src/MetadataReader.cpp src/MetadataReader.h
  src/SessionQueue.cpp src/SessionQueue.h
  src/LocalLyrics.cpp src/LocalLyrics.h src/OnlineLyrics.cpp src/OnlineLyrics.h
  src/ListeningStats.cpp src/ListeningStats.h src/EasterEggController.cpp src/EasterEggController.h)
 target_include_directories(nav-root-test PRIVATE src)
-target_link_libraries(nav-root-test PRIVATE sonar_platform sonar_audio sonar_presets
+target_link_libraries(nav-root-test PRIVATE sonar_platform sonar_audio sonar_presets ${SONAR_PROJECTM_LINKS}
  Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::OpenGL Qt6::Network Qt6::Sql Qt6::Test
  Sonar::TagLib Sonar::GStreamer)
 qt_add_resources(nav-root-test ui PREFIX "/" FILES ${SONAR_APP_RESOURCES})
@@ -391,14 +416,14 @@ set_tests_properties(nav-root PROPERTIES
 # Main.qml + Catalog + silent AudioEngine, isolated profile.
 qt_add_executable(file-open-test tests/FileOpenTest.cpp
 src/UpdateService.cpp src/UpdateService.h src/UpdateHandoff.cpp src/UpdateHandoff.h
-src/ProjectMViewDisabled.cpp src/ProjectMView.h
+${SONAR_PROJECTM_SOURCES}
 src/Catalog.cpp src/Catalog.h src/PlaylistFile.cpp src/PlaylistFile.h
 src/LibraryStore.cpp src/LibraryStore.h src/MetadataReader.cpp src/MetadataReader.h
 src/SessionQueue.cpp src/SessionQueue.h
 src/LocalLyrics.cpp src/LocalLyrics.h src/OnlineLyrics.cpp src/OnlineLyrics.h
 src/ListeningStats.cpp src/ListeningStats.h src/EasterEggController.cpp src/EasterEggController.h)
 target_include_directories(file-open-test PRIVATE src)
-target_link_libraries(file-open-test PRIVATE sonar_platform sonar_audio sonar_presets
+target_link_libraries(file-open-test PRIVATE sonar_platform sonar_audio sonar_presets ${SONAR_PROJECTM_LINKS}
 Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::OpenGL Qt6::Network Qt6::Sql Qt6::Test
 Sonar::TagLib Sonar::GStreamer)
 qt_add_resources(file-open-test ui PREFIX "/" FILES ${SONAR_APP_RESOURCES})
@@ -413,14 +438,14 @@ set_tests_properties(file-open PROPERTIES
 # Main.qml + Catalog + silent AudioEngine, isolated profile).
 qt_add_executable(favorites-tab-test tests/FavoritesTabTest.cpp
  src/UpdateService.cpp src/UpdateService.h src/UpdateHandoff.cpp src/UpdateHandoff.h
- src/ProjectMViewDisabled.cpp src/ProjectMView.h
+ ${SONAR_PROJECTM_SOURCES}
  src/Catalog.cpp src/Catalog.h src/PlaylistFile.cpp src/PlaylistFile.h
  src/LibraryStore.cpp src/LibraryStore.h src/MetadataReader.cpp src/MetadataReader.h
  src/SessionQueue.cpp src/SessionQueue.h
  src/LocalLyrics.cpp src/LocalLyrics.h src/OnlineLyrics.cpp src/OnlineLyrics.h
  src/ListeningStats.cpp src/ListeningStats.h src/EasterEggController.cpp src/EasterEggController.h)
 target_include_directories(favorites-tab-test PRIVATE src)
-target_link_libraries(favorites-tab-test PRIVATE sonar_platform sonar_audio sonar_presets
+target_link_libraries(favorites-tab-test PRIVATE sonar_platform sonar_audio sonar_presets ${SONAR_PROJECTM_LINKS}
  Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::OpenGL Qt6::Network Qt6::Sql Qt6::Test
  Sonar::TagLib Sonar::GStreamer)
 qt_add_resources(favorites-tab-test ui PREFIX "/" FILES ${SONAR_APP_RESOURCES})
@@ -436,14 +461,14 @@ set_tests_properties(favorites-tab PROPERTIES
 # Main.qml + Catalog + silent AudioEngine, isolated profile).
 qt_add_executable(navigation-customization-test tests/NavigationCustomizationTest.cpp
  src/UpdateService.cpp src/UpdateService.h src/UpdateHandoff.cpp src/UpdateHandoff.h
- src/ProjectMViewDisabled.cpp src/ProjectMView.h
+ ${SONAR_PROJECTM_SOURCES}
  src/Catalog.cpp src/Catalog.h src/PlaylistFile.cpp src/PlaylistFile.h
  src/LibraryStore.cpp src/LibraryStore.h src/MetadataReader.cpp src/MetadataReader.h
  src/SessionQueue.cpp src/SessionQueue.h
  src/LocalLyrics.cpp src/LocalLyrics.h src/OnlineLyrics.cpp src/OnlineLyrics.h
  src/ListeningStats.cpp src/ListeningStats.h src/EasterEggController.cpp src/EasterEggController.h)
 target_include_directories(navigation-customization-test PRIVATE src)
-target_link_libraries(navigation-customization-test PRIVATE sonar_platform sonar_audio sonar_presets
+target_link_libraries(navigation-customization-test PRIVATE sonar_platform sonar_audio sonar_presets ${SONAR_PROJECTM_LINKS}
  Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::OpenGL Qt6::Network Qt6::Sql Qt6::Test
  Sonar::TagLib Sonar::GStreamer)
 qt_add_resources(navigation-customization-test ui PREFIX "/" FILES ${SONAR_APP_RESOURCES})
@@ -458,14 +483,14 @@ set_tests_properties(navigation-customization PROPERTIES
 # plus a standalone UpdatePanel harness driven by a stub player (no network).
 qt_add_executable(update-bell-test tests/UpdateBellTest.cpp
  src/UpdateService.cpp src/UpdateService.h src/UpdateHandoff.cpp src/UpdateHandoff.h
- src/ProjectMViewDisabled.cpp src/ProjectMView.h
+ ${SONAR_PROJECTM_SOURCES}
  src/Catalog.cpp src/Catalog.h src/PlaylistFile.cpp src/PlaylistFile.h
  src/LibraryStore.cpp src/LibraryStore.h src/MetadataReader.cpp src/MetadataReader.h
  src/SessionQueue.cpp src/SessionQueue.h
  src/LocalLyrics.cpp src/LocalLyrics.h src/OnlineLyrics.cpp src/OnlineLyrics.h
  src/ListeningStats.cpp src/ListeningStats.h src/EasterEggController.cpp src/EasterEggController.h)
 target_include_directories(update-bell-test PRIVATE src)
-target_link_libraries(update-bell-test PRIVATE sonar_platform sonar_audio sonar_presets
+target_link_libraries(update-bell-test PRIVATE sonar_platform sonar_audio sonar_presets ${SONAR_PROJECTM_LINKS}
  Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::OpenGL Qt6::Network Qt6::Sql Qt6::Test
  Sonar::TagLib Sonar::GStreamer)
 qt_add_resources(update-bell-test ui PREFIX "/" FILES ${SONAR_APP_RESOURCES})
