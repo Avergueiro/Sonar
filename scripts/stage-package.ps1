@@ -118,6 +118,22 @@ if (-not (Test-Path (Join-Path $build 'sonar-update-helper.exe'))) {
     throw "update helper missing from build output: $build\sonar-update-helper.exe"
 }
 Copy-Item (Join-Path $build 'sonar-update-helper.exe') $binDir
+# 1b) projectM 4 runtime (roadmap 3.5): sonar-modern.exe links libprojectM +
+#     GLEW normally (CMakeLists SONAR_PROJECTM_LINKS), so the Windows loader
+#     needs both DLLs beside the exe; the CC0 presets resolve to
+#     <exe dir>\data\projectM\presets (src\ProjectMPaths.h). Mirrors the
+#     sonar-modern POST_BUILD deployment (CMakeLists) exactly.
+foreach ($pmDll in 'projectM-4.dll','glew.dll') {
+    $pmSrc = Join-Path $proj "deps\projectm4\bin\$pmDll"
+    if (-not (Test-Path $pmSrc)) { throw "projectM runtime missing in repo: $pmSrc" }
+    Copy-Item $pmSrc $binDir -Force
+}
+$pmPresets = Join-Path $binDir 'data\projectM\presets'
+New-Item -ItemType Directory -Path $pmPresets -Force | Out-Null
+Copy-Item (Join-Path $proj 'assets\projectM\presets\*.milk') $pmPresets -Force
+$pmCount = (Get-ChildItem $pmPresets -Filter *.milk).Count
+if ($pmCount -lt 1) { throw 'no projectM presets staged' }
+Write-Output "projectM: 2 dlls + $pmCount presets -> bin\data\projectM\presets"
 
 # 2) Qt runtime: windeployqt against the STAGED copy (dev dirs on PATH only for
 #    this build-time step; runtime isolation is enforced by the launcher).
