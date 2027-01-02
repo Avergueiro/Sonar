@@ -395,7 +395,8 @@ private slots:
  // The unified player menu (right-click anywhere in the player) exposes
  // Temas, a Visualizer submenu (Effects: Auto, one checkable entry per
  // projectM preset via Instantiator+insertItem, "Adicionar efeitos…";
- // Lyrics: off/partial/full), Modo Jogo (L) and Configurações. "Sair do
+ // Lyrics: off/partial/full), Configurações (the Modo Jogo (L) entry is
+ // temporarily hidden but kept wired). "Sair do
  // Sonar" was intentionally removed from this menu (the tray keeps it).
  // Lyrics defaults while no slot was picked in Settings: partial at
  // bottom-center (slot 7), full at mid-left (slot 3).

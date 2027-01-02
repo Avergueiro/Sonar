@@ -902,7 +902,7 @@ ApplicationWindow {
  TapHandler {acceptedButtons:Qt.RightButton;onTapped:(point,button)=>contextMenu.popup(point.position.x,point.position.y)}
  ThemeMenu { roles:win.themeRoles;id:contextMenu;objectName:"playerContextMenu";accent:win.accent;surface:win.surface
   // Unified player menu (right-click anywhere): Temas, a Visualizer submenu
-  // (Effects + Lyrics), Modo Jogo (L) and Configurações. "Sair do Sonar" was
+  // (Effects + Lyrics), Modo Jogo (L, temporarily hidden) and Configurações. "Sair do Sonar" was
   // intentionally removed from here - the tray menu still offers quit.
   PresentationMenu {player:win;category:"themes";roles:win.themeRoles}
   ThemeMenu {roles:win.themeRoles;id:contextVisualizerMenu;objectName:"contextVisualizerMenu";title:win.tr("Visualização");accent:win.accent;surface:win.surface
@@ -933,7 +933,10 @@ ApplicationWindow {
     ThemeMenuItem {objectName:"visualLyricsFullItem";text:win.tr("Letra completa");accent:win.accent;surface:win.surface;checkable:true;checked:win.visualLyricsMode===2;onTriggered:win.setVisualLyricsMode(2)}
    }
   }
-  ThemeMenuItem {objectName:"gameContextEntry";text:win.tr("Modo Jogo (L)");accent:win.accent;surface:win.surface;onTriggered:win.enterGameMode()}
+  // Game-mode entry temporarily hidden on user request: the feature stays
+  // fully wired (Settings > Modo Jogo, GameOverlay) - remove visible:false
+  // below to restore it.
+  ThemeMenuItem {objectName:"gameContextEntry";visible:false;text:win.tr("Modo Jogo (L)");accent:win.accent;surface:win.surface;onTriggered:win.enterGameMode()}
   ThemeMenuItem {text:win.tr("Configurações");accent:win.accent;surface:win.surface;onTriggered:preferences.open()}
  }
 
