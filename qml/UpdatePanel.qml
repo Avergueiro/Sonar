@@ -13,6 +13,12 @@ Item {
  // item stays visible while height collapses to 0 and opacity fades, both
  // gated by effectsEnabled.
  property bool open:false
+ // Local guard: hides the install action while a handoff request is in
+ // flight so duplicate clicks cannot stack; the timer restores the retry
+ // path if the handoff failed to start (the UpdateService/UpdateHandoff
+ // guards remain the authoritative backstop).
+ property bool installInFlight:false
+ Timer {id:installGuardTimer;interval:1500;repeat:false;onTriggered:panel.installInFlight=false}
  width:330
  height:panel.open?cardColumn.implicitHeight+24:0
  clip:true
@@ -133,6 +139,18 @@ Item {
      Layout.fillWidth:true
      visible:panel.player.updateAvailable&&!panel.player.updateDownloaded&&!panel.player.updateBusy
      onClicked:panel.player.startUpdateDownload()
+    }
+    // Install action: visible only once the download completed and passed
+    // SHA-256 verification (updateDownloaded), never while busy. Invokes the
+    // existing install()/handoff API through the player; nothing runs
+    // automatically and the UAC/helper/backup architecture is untouched.
+    MetalButton {
+     objectName:"updatePanelInstall"
+     text:panel.player.tr("Instalar e reiniciar")
+     accent:panel.player.accent
+     Layout.fillWidth:true
+     visible:panel.player.updateDownloaded&&!panel.player.updateBusy&&!panel.installInFlight
+     onClicked:{if(panel.installInFlight)return;panel.installInFlight=true;installGuardTimer.restart();panel.player.startUpdateInstall()}
     }
    }
   }

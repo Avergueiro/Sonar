@@ -33,6 +33,7 @@ ApplicationWindow {
  readonly property real updateProgress:updater.progress
  function checkForUpdates(){updater.check()}
  function startUpdateDownload(){updater.download()}
+ function startUpdateInstall(){updater.install()}
  function formatReleaseDate(value){if(!value)return "";const parsed=new Date(value);return isNaN(parsed.getTime())?String(value):Qt.formatDateTime(parsed,Qt.TextDateShortFormat)}
  function formatUpdateSize(bytes){const value=Number(bytes)||0;return value>0?(value/1048576).toFixed(1)+" MB":""}
  property bool startupHidden:false

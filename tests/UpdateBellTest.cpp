@@ -12,8 +12,9 @@
 //    version, release date, size, notes) plus the new toggle, sharing the
 //    single UpdateService instance with the panel.
 //  - UpdatePanel states (idle, checking, no update, available, downloading,
-//    verified, failures), the Update Now action, close-does-not-cancel and
-//    reopen-keeps-state, driven by a stub player (no network involved).
+//    verified, failures), the Update Now and Install-and-restart actions,
+//    close-does-not-cancel and reopen-keeps-state, driven by a stub player
+//    (no network involved).
 //
 // Harness pattern: NavigationCustomizationTest (real qrc:/qml/Main.qml +
 // empty Catalog + silent AudioEngine + isolated profile) plus a standalone
@@ -89,7 +90,9 @@ public:
  Q_INVOKABLE QString formatReleaseDate(const QString &value){return value;}
  Q_INVOKABLE QString formatUpdateSize(qint64 bytes){return QString::number(double(bytes)/1048576.0,'f',1)+QStringLiteral(" MB");}
  Q_INVOKABLE void startUpdateDownload(){++downloadCalls;}
+ Q_INVOKABLE void startUpdateInstall(){++installCalls;}
  int downloadCalls=0;
+ int installCalls=0;
  void setAvailable(bool value){if(m_available!=value){m_available=value;emit stubChanged();}}
  void setBusy(bool value){if(m_busy!=value){m_busy=value;emit stubChanged();}}
  void setDownloaded(bool value){if(m_downloaded!=value){m_downloaded=value;emit stubChanged();}}
@@ -544,6 +547,64 @@ private slots:
   QVERIFY(status->property("text").toString().contains("ChecksumMarker"));
   QVERIFY(action->property("visible").toBool());
   QVERIFY(!ready->property("visible").toBool());
+  stopPanel(ph);
+ }
+ // Install-and-restart lifecycle: the action appears only in the verified
+ // state (download complete and SHA-256 checked), invokes the existing
+ // handoff API through the player, stays hidden while downloading and after
+ // failures, and duplicate clicks cannot stack handoff requests.
+ void panelInstallActionLifecycle(){
+  PanelHarness ph;QVERIFY(buildPanel(ph));
+  auto *action=findItemTree(ph.panel,"updatePanelAction");
+  auto *install=findItemTree(ph.panel,"updatePanelInstall");
+  auto *ready=findItemTree(ph.panel,"updatePanelReady");
+  auto *status=findItemTree(ph.panel,"updatePanelStatus");
+  auto *progress=findItemTree(ph.panel,"updatePanelProgress");
+  QVERIFY(action&&install&&ready&&status&&progress);
+  // Available state: Update Now starts the download; no install action yet.
+  ph.stub->setAvailable(true);
+  ph.stub->setLatest("2.0.0");
+  ph.stub->setStatus("NewVersionMarker");
+  QTest::qWait(60);
+  QVERIFY(action->property("visible").toBool());
+  QVERIFY(!install->property("visible").toBool());
+  QVERIFY(QMetaObject::invokeMethod(action,"click"));
+  QCOMPARE(ph.stub->downloadCalls,1);
+  // Downloading: install action hidden, progress visible.
+  ph.stub->setBusy(true);
+  ph.stub->setStatus("DownloadingMarker");
+  ph.stub->setProgress(0.42);
+  QTest::qWait(60);
+  QVERIFY(progress->property("visible").toBool());
+  QVERIFY(!install->property("visible").toBool());
+  // Download/checksum failure: install action stays unavailable.
+  ph.stub->setBusy(false);
+  ph.stub->setStatus("ChecksumMarker");
+  QTest::qWait(60);
+  QVERIFY(!install->property("visible").toBool());
+  // Verified: install action visible, Update Now hidden, ready label shows.
+  ph.stub->setDownloaded(true);
+  ph.stub->setStatus("VerifiedMarker");
+  QTest::qWait(60);
+  QVERIFY(install->property("visible").toBool());
+  QVERIFY(!action->property("visible").toBool());
+  QVERIFY(ready->property("visible").toBool());
+  QVERIFY(status->property("text").toString().contains("VerifiedMarker"));
+  // Clicking the action invokes the installation handoff through the player.
+  QVERIFY(QMetaObject::invokeMethod(install,"click"));
+  QCOMPARE(ph.stub->installCalls,1);
+  // The guard hides the button immediately: a duplicate click cannot stack a
+  // second handoff request (the service and UpdateHandoff guards remain the
+  // authoritative backstop in the real app).
+  QVERIFY(!install->property("visible").toBool());
+  QVERIFY(QMetaObject::invokeMethod(install,"click"));
+  QCOMPARE(ph.stub->installCalls,1);
+  // After the guard window the retry path is restored (a failed handoff must
+  // not dead-end the user).
+  QTest::qWait(1700);
+  QVERIFY(install->property("visible").toBool());
+  QVERIFY(QMetaObject::invokeMethod(install,"click"));
+  QCOMPARE(ph.stub->installCalls,2);
   stopPanel(ph);
  }
 };
