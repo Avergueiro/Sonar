@@ -353,3 +353,152 @@ Wait for the user's approval before starting another development task.
 - A live click-through of the new button awaits a build whose client version is older than the latest published release (see §5).
 
 No further task will be started until you approve.
+
+---
+
+## Task 3 — Approve and publish UpdatePanel install fix as Sonar 1.23.1
+
+### Prompt
+
+# SONAR — APPROVE AND PUBLISH UPDATE PANEL INSTALL FIX
+
+The UpdatePanel Install Action Fix is approved.
+
+Proceed with the controlled publication of the fix.
+
+## 1. Git
+
+- Review the exact four source-file changes and the Task 2 history entry.
+- Confirm that no unrelated changes are included.
+- Commit the approved changes.
+- Push to the official repository `Avergueiro/Sonar`.
+- Preserve all existing commits, tags and releases.
+- Do not force-push.
+
+## 2. Version and release strategy
+
+Prepare the next release as Sonar 1.23.1.
+
+Before changing version declarations, verify the current repository and release state.
+
+Synchronize all relevant version declarations consistently.
+
+Do not modify or replace the published 1.23.0 release or its tag.
+
+Build the actual installer:
+
+`sonar-setup-1.23.1.exe`
+
+Generate and verify its corresponding SHA-256 sidecar.
+
+## 3. Package validation
+
+Confirm that the installer contains:
+
+- `sonar-modern.exe`
+- `sonar-launcher.exe`
+- `sonar-update-helper.exe`
+- All required Qt, GStreamer, TagLib and projectM runtime dependencies.
+
+Run the relevant update tests and packaging validation.
+
+## 4. GitHub Release
+
+Once all checks pass:
+
+- Create annotated tag `1.23.1` on the correct release commit.
+- Publish stable GitHub Release `Sonar Windows v1.23.1`.
+- Attach the installer and matching `.sha256` sidecar.
+- Verify the uploaded asset digest against the local installer hash.
+- Confirm that the release is neither draft nor prerelease.
+
+If any critical check fails, stop and report instead of publishing.
+
+## 5. Prompt history
+
+Append this exact prompt and your final response to:
+
+`docs/CLINE_HISTORY.md`
+
+Preserve all previous entries and their contents.
+
+## 6. Final report
+
+Report:
+
+- Commit and tag.
+- Files changed.
+- Tests and results.
+- Installer path and size.
+- SHA-256.
+- GitHub Release URL.
+- Confirmation of helper packaging.
+- Any remaining limitations.
+
+After successful publication, leave the updated application open and visible for manual validation using the established runtime environment.
+
+Do not attempt to claim that the real update flow has passed. The laptop validation remains our responsibility.
+
+Wait for the next instruction after completing this task.
+
+### Cline response
+
+# Sonar — Approve and publish UpdatePanel install fix (1.23.1) — Final Report
+
+**Status: approved fix committed and pushed; Sonar 1.23.1 built, tested, packaged and published as a stable GitHub Release with digest-verified installer and sidecar. The updated app is running and open for manual validation. The real update flow was NOT exercised end-to-end and remains your laptop validation — nothing here claims it passed.**
+
+## 1. Git — commits and tag
+
+- `96c5753` — `fix(update-panel): add explicit Install and restart action after verified download` (4 source files, +83/−2). Pre-commit review confirmed exactly the approved changeset and nothing unrelated.
+- `e5cc7c7` — `docs: append Cline interaction history (task 2: update panel install action fix)` (+140/−1).
+- `7c68a1b` — `chore(release): bump version to 1.23.1` (4 declaration sites, +11/−11).
+- Annotated tag **`1.23.1`** (tag object `69f474a3`, message "Sonar Windows v1.23.1", same style as `1.23.0`) placed on **`7c68a1b`**, the release commit.
+- All pushes were plain (no force): `b9438df..e5cc7c7` (fix + docs), then `main` + tag; verified via `ls-remote`: remote `main` = `7c68a1b`, `refs/tags/1.23.1^{}` = `7c68a1b`. A follow-up docs commit carries this history entry.
+- Preservation verified read-only around publication: all 6 pre-existing remote tags untouched; the 1.23.0 release and its assets (installer id 987722892, digest `cb97a173…`) byte-identical before and after; the local `sonar-setup-1.23.0.exe` still hashes to `cb97a173…`.
+
+## 2. Files changed
+
+- Fix (commit `96c5753`): `qml/UpdatePanel.qml`, `qml/Main.qml`, `translations/en.json`, `tests/UpdateBellTest.cpp`.
+- Version (commit `7c68a1b`): `CMakeLists.txt` (line 5 — single source, propagated via `SONAR_VERSION="${PROJECT_VERSION}"`), `src/sonar_app.rc` (5 sites), `launcher/sonar_launcher.rc` (4 sites), `packaging/sonar-setup.iss` (`MyAppVersion "1.23.1"`; `OutputBaseFilename=sonar-setup-{#MyAppVersion}` derives the installer name). EOL states preserved (`ls-files --eol` unchanged; numstat +11/−11).
+- `sonar-update-helper.exe` carries no version resource by design (its CMake target has no `.rc`) — nothing to bump.
+- Remaining `1.23.0` strings intentionally untouched: `docs/CLINE_HISTORY.md` (31 historical records) and `tests/UpdateServiceTest.cpp` (2 fixture asset-name strings in `parseReleases` samples).
+- History: this Task 3 entry in `docs/CLINE_HISTORY.md`; all previous entries preserved.
+
+## 3. Tests and results
+
+- **Update suites**: `ctest --test-dir build -R update-` → **4/4 passed**: `update-service` (0.68 s), `update-bell` (13.06 s — 16/16 slots incl. `panelInstallActionLifecycle`), `update-handoff` (3.19 s), `update-workflow` (20.12 s).
+- **Build**: app trio rebuilt at 1.23.1 (staged `sonar-modern.exe` 24,055,808 B and `sonar-launcher.exe` 535,040 B report ProductVersion **1.23.1.0**). Two build incidents were handled: MSVC `C1060 (out of heap)` at default ninja parallelism (resolved with `-j6`), and a **pre-existing** `media-integration-test` link failure (`LNK1120`: `PresetStore::userDirectory/scan` unresolved — `CMakeLists.txt:310` never links `sonar_presets`; the target was never built since its introduction in `71748c2`, including during the 1.23.0 flow). Per scope discipline it was **not fixed**; release artifacts were built via a targeted build (app trio + 4 update test targets, exit 0). The one-line link fix is left to your decision.
+- **Packaging**: `stage-package.ps1` → `STAGE-DONE` (1,476 files / 158.5 MB; manifest lists `bin\sonar-modern.exe`, `bin\sonar-launcher.exe`, `bin\sonar-update-helper.exe`, `projectM-4.dll`, `glew.dll`, 12 `.milk` presets and the Qt/GStreamer/TagLib closure). `validate-staged.ps1` → first run `VALIDATE-STAGED-FAIL` caused solely by a transient `.Path` race in the validator's own process check (empty `path=` on a live, windowed process); re-run → **`VALIDATE-STAGED-PASS`** (`staged-path-ok=True`, window OK, 0 stderr lines, graceful shutdown, all GStreamer checks green). The informational `distinct-match=False (expected 2431)` is a stale decorative baseline from Phase 2B/2C (window is 540x760 now): the 1.23.0 PASS run showed the identical mismatch (`distinct=6235`), it is not part of the verdict, and today's default-state capture is pixel-identical to the 1.23.0 run — confirming the panel change alters no default appearance.
+- **ISCC**: `Successful compile (28.344 sec)` → `sonar-setup-1.23.1.exe`; the log shows all three exes compressed.
+
+## 4. Installer
+
+- Path: `D:\Projetos\Sonar\build\installer\sonar-setup-1.23.1.exe`
+- Size: **55,265,174 bytes** (Inno Setup 6.7.3; the exe reports version **1.23.1**)
+- SHA-256: **`c554b1810c392b0574caa411730ce1e51a658dd2d4cf93f29d5c82d4af48280c`**
+- Sidecar: `sonar-setup-1.23.1.exe.sha256` (89 B) — byte-exact 1.23.0 format (`<hash>` + two spaces + name + single LF, verified at byte level).
+
+## 5. GitHub Release
+
+- **URL: https://github.com/Avergueiro/Sonar/releases/tag/1.23.1**
+- `Sonar Windows v1.23.1` (id 507327875) — **draft=false, prerelease=false**, confirmed via API after upload.
+- Assets (uploaded through `release.upload_url`, the redirect-safe pattern proven at 1.23.0): installer 55,265,174 B with digest `sha256:c554b181…48280c` — **matches the local hash exactly**; sidecar 89 B.
+- Post-publication `parseReleases` simulation for a 1.23.0 client: listing shows 7 releases and **1.23.1 is the sole `CANDIDATE`** (digest/URL/size guards OK); every other release parses normally and stays intact.
+
+## 6. Helper packaging — confirmed
+
+`sonar-update-helper.exe` (264,192 B) is in the staged `bin\` (manifest entry with size + SHA-256) and was compressed into the installer by ISCC, alongside `sonar-launcher.exe` (535,040 B) and `sonar-modern.exe` (24,055,808 B). The complete update chain (bell → download → verify → handoff → helper → installer) ships inside the package.
+
+## 7. Remaining limitations
+
+- **The real update flow is not claimed to have passed.** The 1.22.4 laptop can find, download and verify 1.23.1, but its old UI still dead-ends after verification — the fixed button exists only in builds ≥1.23.1. Exercising the full clickable sequence (bell → download → verify → **Install and restart** → UAC → helper → relaunch) requires the installed base to be 1.23.1 (e.g., by installing this package) and then a release newer than 1.23.1 to exist. Laptop validation remains your responsibility.
+- This machine cannot show the bell live: the dev build reports 1.23.1, which **is** the latest published release (no runtime version-override knob exists). The verified state remains covered by automation only.
+- `media-integration-test` link gap (`CMakeLists.txt:310` missing `sonar_presets`) — pre-existing, intentionally not fixed here (one-line CMake fix, your decision).
+- The decorative pixel baseline in `validate-staged.ps1` (2431 @ 500x760) is stale — informational only, not part of the verdict; candidate for a future maintenance pass.
+- Records note: the actual published 1.23.0 asset size is 55,266,934 B (id 987722892); the "55,265,174" figure in the Task 2 summary belonged to the new 1.23.1 file. Identity is proven by digest (`cb97a173…` matches the published sidecar); the 1.23.0 release is untouched.
+
+## 8. Application state
+
+The updated app is **running and open**: `sonar-modern.exe` PID **18580** (window title `[Sonar]`), launched detached from `D:\Projetos\Sonar\build` with the established runtime environment (Qt 6.12.0 / GStreamer / vcpkg TagLib on PATH, `GST_PLUGIN_PATH`, `GST_REGISTRY`, isolated `SONAR_MODERN_PROFILE_DIR=build\run-profile`, `QML_DISABLE_DISK_CACHE=1`). Stderr (`build\app-manual-1231-err.log`; stdout `app-manual-1231-out.log`): 823 lines, all `QT_DEBUG_PLUGINS` discovery output (plugin metadata dumps and debug-variant skip messages such as `qwindowsd.dll … Cannot mix debug and release libraries`); **zero** QML/fatal/DLL-load errors. Left open for manual validation, as requested.
+
+Publication complete. Waiting for your next instruction.
