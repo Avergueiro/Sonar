@@ -33,7 +33,7 @@ their license / redistribution obligations. Full license texts live in
 
 ## Bundled visualization presets
 
-- **Files:** `assets/presets/*.milk` (12 presets)
+- **Files:** `assets/projectM/presets/*.milk` (12 presets)
 - **License:** distributed under CC0 1.0 (public-domain dedication) by their
   respective authors; redistribution is permitted without restriction.
 
