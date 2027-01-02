@@ -3,15 +3,15 @@
 // from references\icons-modes\sonar-brand-unified.png). Paths are relative to
 // THIS file (src\), so the RC compiler resolves them from the source tree.
 // VERSIONINFO is static — keep in sync with project() VERSION in CMakeLists.txt
-// and MyAppVersion in packaging\sonar-setup.iss (all three: 1.23.1).
+// and MyAppVersion in packaging\sonar-setup.iss (all three: 1.23.2).
 
 #include <windows.h>
 
 1 ICON "../assets/icons/sonar.ico"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 1,23,1,0
- PRODUCTVERSION 1,23,1,0
+ FILEVERSION 1,23,2,0
+ PRODUCTVERSION 1,23,2,0
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS 0x40004L
@@ -24,12 +24,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Sonar"
             VALUE "FileDescription", "Sonar Music Player"
-            VALUE "FileVersion", "1.23.1.0"
+            VALUE "FileVersion", "1.23.2.0"
             VALUE "InternalName", "sonar-modern"
             VALUE "LegalCopyright", "Sonar"
             VALUE "OriginalFilename", "sonar-modern.exe"
             VALUE "ProductName", "Sonar"
-            VALUE "ProductVersion", "1.23.1.0"
+            VALUE "ProductVersion", "1.23.2.0"
         END
     END
     BLOCK "VarFileInfo"

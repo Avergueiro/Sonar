@@ -2,7 +2,7 @@
 # Derived from the Linux reference CMakeLists.txt (read-only) per
 # ARCHITECTURE_DECISION.md sections 5 and 9.2. Vendored core only.
 cmake_minimum_required(VERSION 3.21)
-project(SonarWindowsSkeleton VERSION 1.23.1 LANGUAGES CXX)
+project(SonarWindowsSkeleton VERSION 1.23.2 LANGUAGES CXX)
 
 if(NOT WIN32)
  message(FATAL_ERROR "Phase 0 skeleton targets Windows only.")
