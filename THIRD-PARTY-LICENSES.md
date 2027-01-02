@@ -42,3 +42,6 @@ their license / redistribution obligations. Full license texts live in
 Shaders (`assets/shaders/*.frag` and the compiled `*.qsb`), theme images,
 the application icon and the startup sound under `assets/` are original
 Sonar project assets and are not covered by the third-party notices above.
+The 14 PNG files under `references/icons-modes/` (theme-identity artwork
+and the brand emblem, compiled into the Qt resources by `CMakeLists.txt`)
+are likewise original Sonar assets.
