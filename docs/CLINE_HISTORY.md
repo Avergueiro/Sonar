@@ -214,3 +214,142 @@ Optional post-check: `%LOCALAPPDATA%\Sonar\profile\update\transactions\` — aft
 If anything fails: do not reinstall over it; collect `%LOCALAPPDATA%\Sonar\profile\update\` (transactions, `helper.log`, `result.txt`) plus screenshots and report back — rollback should have preserved 1.22.4.
 
 The project is left ready for the real update test on the laptop.
+
+---
+
+## Task 2 — Fix update panel install action (Install-and-restart after verified download)
+
+### Prompt
+
+# SONAR — FIX UPDATE PANEL INSTALL ACTION
+
+We performed the first real-world update test on a laptop running Sonar 1.22.4, downloading the published Sonar 1.23.0 release.
+
+The following behavior was confirmed:
+
+1. The update panel correctly detects version 1.23.0.
+2. Clicking "Update now" starts the download.
+3. The download completes successfully.
+4. SHA-256 verification succeeds.
+5. The panel displays:
+   - "Package verified. Open the installer to complete the update."
+   - "Package verified and ready to install."
+
+However, after the download completes, the "Update now" button disappears and no installation button or clickable action is displayed.
+
+The user is therefore unable to continue the update through the UI.
+
+## Objective
+
+Fix the UpdatePanel state transition so that the user can explicitly start installation after a successful download and checksum verification.
+
+## Requirements
+
+1. Inspect the existing UpdatePanel.qml and UpdateService integration.
+2. Identify why the install action is not visible after the downloaded state is reached.
+3. Add a clearly visible and functional button:
+   **"Install and restart"**
+4. Display this button only when:
+   - The download is complete.
+   - The package has passed SHA-256 verification.
+   - The updater is ready to start the installation handoff.
+5. Clicking the button must invoke the existing installation/handoff logic (`install()` or the correct existing API).
+6. Preserve the existing UAC, helper, backup, startup confirmation, and rollback architecture.
+7. Prevent duplicate installation requests while the handoff is in progress.
+8. Keep the existing download progress and error states intact.
+9. Ensure the button follows the existing translation system.
+10. Do not execute the installer automatically in this task. We first want a visible and reliable manual installation action.
+
+## Important scope restrictions
+
+- Do not redesign the entire update panel.
+- Do not rewrite UpdateService or UpdateHandoff.
+- Do not change the GitHub release or version number.
+- Do not modify the published 1.23.0 release.
+- Do not fix unrelated bugs.
+- Do not change the update security or checksum validation.
+- Preserve the existing behavior before and during download.
+
+## Testing
+
+Add or update focused tests to cover:
+
+- Update now starts the download.
+- Verified package displays the Install and restart action.
+- Clicking the action invokes the installation handoff.
+- The action is unavailable during download or after an error.
+- Duplicate installation requests are prevented.
+
+Run only the relevant tests and build the actual application.
+
+After the build succeeds, launch the updated `sonar-modern.exe` from the Sonar-Cline workspace using the established runtime environment. Leave the application open and visible for manual validation.
+
+## Prompt history
+
+Append this exact user prompt and your final response to `docs/CLINE_HISTORY.md`, preserving previous entries.
+
+Do not overwrite existing history.
+
+## Final report
+
+Report the root cause, files modified, tests executed, build result, and manual validation status.
+
+Wait for the user's approval before starting another development task.
+
+### Cline response
+
+# Sonar — UpdatePanel Install Action Fix — Final Report
+
+**Status: fix implemented, tested (16/16 passed), built, and the updated app is running for manual validation. Changes are uncommitted in the working tree, pending your approval.**
+
+## 1. Root cause
+
+- The bell's `UpdatePanel.qml` had exactly one action button (`updatePanelAction`, "Update now") wired only to `startUpdateDownload()` → `updater.download()`, with visibility `updateAvailable && !updateDownloaded && !updateBusy`.
+- Once the download finished and SHA-256 verification passed, `updateDownloaded` flipped to true → the button hid itself, and **no other control in the panel ever called `install()`**. The "verified" state only showed passive labels: `updatePanelReady` ("Pacote verificado e pronto para instalar." / "Package verified and ready to install.") and the service status "Pacote verificado. Abra o instalador para concluir a atualização." / "Package verified. Open the installer to complete the update." — a Linux-era leftover assuming the user would open the downloaded installer themselves.
+- Net effect: a UI dead end — exactly what the laptop test hit. Notably, the legacy settings section already had the correct pattern (`Main.qml:1068`, `installUpdateButton`: `visible:updater.downloaded; onClicked:updater.install()`); the bell panel (F3) was simply never wired to it.
+
+## 2. Files modified (all uncommitted, working tree)
+
+- `qml/UpdatePanel.qml` (+18/−0):
+  - New `updatePanelInstall` MetalButton, label `tr("Instalar e reiniciar")` ("Install and restart"), placed in the existing action RowLayout, mirroring the `updatePanelAction` styling.
+  - Visibility `updateDownloaded && !updateBusy && !installInFlight` → appears only when the download is complete, the package passed SHA-256 verification, and the handoff is ready; hidden while checking/downloading, after a download/checksum error (`downloaded=false`), and while busy.
+  - `onClicked` sets a local `installInFlight` guard, restarts a 1500 ms guard `Timer`, and calls `panel.player.startUpdateInstall()`.
+  - New `installInFlight` property + `installGuardTimer`: blocks duplicate clicks while the handoff is being started, then auto-restores the retry path if the handoff failed to start (no permanent dead end). On Windows success the app closes ~1 s after the handoff starts, so the timer never matters in the happy path.
+- `qml/Main.qml` (+1/−0): `function startUpdateInstall(){updater.install()}` — mirrors the existing `startUpdateDownload()`; routes to the **existing** `UpdateService::install()` (local package revalidation → `UpdateHandoff::start`).
+- `translations/en.json` (+1/−0): `"Instalar e reiniciar": "Install and restart"` — follows the established pattern (update-panel keys exist only in `en.json`; `pt_BR.json` untouched — PT source strings fall back unchanged).
+- `tests/UpdateBellTest.cpp` (+63/−2): StubPlayer gains `startUpdateInstall()`/`installCalls`; new slot `panelInstallActionLifecycle`; header comment updated.
+- **Untouched (per scope restrictions)**: `UpdateService.cpp/h`, `UpdateHandoff.cpp/h`, the UAC/helper/backup/startup-confirmation/rollback architecture, checksum validation, download progress and error states, "Update now" behavior, version numbers, the published 1.23.0 release, and the Sonar-Cline workspace. **Nothing executes the installer automatically** — `install()` fires only on the explicit button click (requirement 10).
+- Duplicate-prevention layers (requirement 7): (1) UI guard — the button hides immediately and the re-entry flag refuses a second call; (2) existing service guards preserved — `install()` requires a non-empty downloaded package and `!busy`; `UpdateHandoff::tryStart()` keeps its `s_handoffStarted` static guard.
+
+## 3. Tests executed (only the relevant suite)
+
+- New slot `panelInstallActionLifecycle` in `tests/UpdateBellTest.cpp` covers the required matrix on the stub-player harness (no network):
+  - Update now starts the download (click → `downloadCalls == 1`);
+  - verified package displays the Install-and-restart action (button visible, ready label visible, Update-now hidden);
+  - clicking the action invokes the installation handoff (`installCalls == 1`);
+  - the action is unavailable while downloading (busy) and after a download/checksum failure;
+  - a duplicate click while in flight cannot stack a second request (`installCalls` stays 1, button hidden); after the guard window the retry path is restored (second click → 2).
+- **Result**: `ctest --test-dir build -R update-bell` → **16 passed, 0 failed, 0 skipped** (verbose run explicitly shows `PASS : UpdateBellTest::panelInstallActionLifecycle()`; suite ~9–10 s). All pre-existing panel slots still pass unchanged — their assertions (e.g., Update-now hidden in the verified state) remain true.
+- `update-service`, `update-handoff` and `update-workflow` were **not** re-run: `UpdateService`/`UpdateHandoff` sources are untouched, so their guard coverage is unchanged.
+
+## 4. Build result
+
+- `cmake --build build --target sonar-modern update-bell-test` via `scripts\msvc-x64-env.cmd` → **exit 0** (9 steps): `sonar-modern.exe` (24,055,808 B) and `update-bell-test.exe` (23,626,752 B) relinked; QML resources regenerated by rcc.
+- EOL hygiene verified (`git ls-files --eol` + `git diff --numstat`): only the intended hunks changed; `UpdateBellTest.cpp` kept CRLF, QML/JSON kept LF. Working tree: exactly the 4 source files (+83/−2) plus this history entry.
+
+## 5. Manual validation status
+
+- The updated `sonar-modern.exe` is **running and visible** (PID 14556), launched detached with the established runtime environment (Qt 6.12.0 / GStreamer / vcpkg TagLib on PATH, `GST_PLUGIN_PATH`, `GST_REGISTRY`, isolated profile `build\run-profile`; stdout/stderr captured to `build\app-manual-out.log` / `app-manual-err.log`). Stderr shows only `QT_DEBUG_PLUGINS` discovery noise — **zero DLL/plugin/fatal errors**. The app is left open, as requested.
+- **Workspace note**: it was launched from `D:\Projetos\Sonar\build` — the repository that contains the fix. The established script (`scripts\run-app.cmd`) points `BP` at `Sonar-Cline\windows-project\build`, which still holds the **pre-fix** binary, and copying the new build there would modify the Sonar-Cline workspace (restricted in the previous task). The updated application is open and visible for validation; Sonar-Cline was not touched.
+- **What you can validate live right now**: bell → panel opens; manual check runs; status/metadata/progress render; no regressions in the pre-existing states.
+- **What cannot be reached live on this build**: the "Install and restart" button itself — the dev build reports 1.23.0, which **is** the latest published release, so the updater never finds a newer package and the verified state cannot occur on this machine (no runtime version knob exists — verified by scanning `src\*.cpp` for `getenv`). That state is covered by the new automated test above.
+- **Real end-to-end path**: once this fixed build becomes the installed base (e.g., via the planned 1.23.1 flow), any future release newer than the installed build will make the full clickable sequence appear: bell → download → verify → **Install and restart** → UAC → helper → relaunch. The 1.22.4 laptop client cannot show the button because that old build predates the fix — its dead end is exactly what this change removes for every future version.
+- **Git state**: everything is **uncommitted** (per "wait for the user's approval"): the 4 modified files plus this history entry. No commit, no push, no tag, no release change; the published 1.23.0 release is untouched.
+
+## 6. Known limitations
+
+- The 1500 ms guard timer is a UI-level courtesy; the authoritative duplicate prevention remains the service/handoff guards (unchanged, already covered by the update-handoff suite).
+- If `install()` fails local revalidation (e.g., "O pacote local mudou. Baixe novamente."), the button reappears after the guard window, allowing a retry — but re-downloading from the panel still requires the Update-now path, which stays hidden while `downloaded=true` (pre-existing service behavior shared with the legacy settings button; out of scope per "do not redesign").
+- A live click-through of the new button awaits a build whose client version is older than the latest published release (see §5).
+
+No further task will be started until you approve.
